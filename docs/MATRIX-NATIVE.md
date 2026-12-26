@@ -55,5 +55,10 @@ encrypted session restoration can start automatic recovery/backup work. Keep
 existing encrypted Messaging installations on their current SDK path; do not
 downgrade or substitute this plaintext preview.
 
+In a repository checkout, the compile-only fixture in
+`scripts/check-matrix-native-encryption-guard.sh`
+asserts that unifying SDK encryption in a second dependency fails at the intended
+static guard, not an unrelated build error. It never starts the consumer.
+
 Account-free tests exercise the SDK protocol and real SQLite store locally;
 they do not establish compatibility with live servers or official clients.
