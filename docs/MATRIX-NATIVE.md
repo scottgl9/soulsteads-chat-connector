@@ -38,9 +38,18 @@ async fn restore_native(
 
 The state directory is dedicated to one host, user and device: a non-secret
 identity digest protects against accidental reuse. Legacy stores, unexpected
-files, linked files and unowned or public directories are refused. The host
-must keep exclusive control of the directory throughout use. The connector
-does not look for saved tokens, create directories, change permissions, persist
+files, linked files and unowned or public directories are refused. Every physical
+ancestor must be owned by root or the effective user and must not permit group
+or other writes. Root-owned sticky shared temporary directories are the sole
+exception: the next component must also satisfy the ownership and mode checks.
+Use the canonical physical pathname, including on macOS where temporary paths
+may be symlink aliases. The checks run before network activity and again before
+SQLite opens state. The host must keep exclusive control of that path throughout
+use. The checks inspect Unix ownership and mode bits; the host must also ensure
+that ACLs, filesystem mounts and other processes do not grant unrelated users
+write access. This is not protection against root or another process with the
+same UID. The connector does not look for saved tokens, create directories,
+change permissions, persist
 credentials, or migrate an existing application store.
 
 This preview does not log in with a password, fall back to another account,

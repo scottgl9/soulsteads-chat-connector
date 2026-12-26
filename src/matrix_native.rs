@@ -50,7 +50,8 @@ pub struct RestoreSession<'a> {
     pub expected_user_id: &'a str,
     pub expected_device_id: &'a str,
     /// A pre-existing, owner-only, physical directory reserved for this
-    /// session. A legacy or encrypted SDK directory is not imported.
+    /// session, reached through trusted physical ancestors. A legacy or
+    /// encrypted SDK directory is not imported.
     pub private_state: &'a Path,
     /// Encryption is not yet supported by this native session API.
     pub require_encryption: bool,
@@ -291,6 +292,22 @@ fn check_private_state(path: &Path, marker: &str) -> Result<bool, Error> {
         || metadata.mode() & 0o077 != 0
     {
         return Err(Error::Configuration);
+    }
+    // SQLite opens files by pathname. A private leaf alone is insufficient
+    // if an unrelated user can replace an ancestor entry. All directories
+    // must be physical and owned by root or this effective user. A root-owned
+    // sticky directory (such as the physical /tmp) permits shared creation
+    // but protects existing entries owned by root or this user from removal
+    // or renaming by unrelated users. Every child is checked independently.
+    for ancestor in path.ancestors().skip(1) {
+        let info = fs::symlink_metadata(ancestor).map_err(|_| Error::Configuration)?;
+        let root_sticky = info.uid() == 0 && info.mode() & 0o1000 != 0;
+        if !info.is_dir()
+            || (info.uid() != 0 && info.uid() != uid)
+            || (info.mode() & 0o022 != 0 && !root_sticky)
+        {
+            return Err(Error::Configuration);
+        }
     }
     let mut marker_present = false;
     let mut sdk_files = false;
