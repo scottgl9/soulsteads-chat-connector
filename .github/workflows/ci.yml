@@ -46,6 +46,7 @@ jobs:
       - run: cargo test --locked --no-default-features --features discord
       - run: cargo test --locked --no-default-features --features mattermost
       - run: cargo test --locked --no-default-features --features matrix
+      - run: cargo test --locked --no-default-features --features matrix-native
       - run: cargo test --locked --no-default-features --features whatsapp
       - run: cargo test --locked --no-default-features --features web --all-targets
       - run: cargo package --locked --all-features

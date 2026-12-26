@@ -36,6 +36,8 @@ pub mod discord;
 mod http;
 #[cfg(feature = "matrix")]
 pub mod matrix;
+#[cfg(all(feature = "matrix-native", unix))]
+pub mod matrix_native;
 #[cfg(feature = "mattermost")]
 pub mod mattermost;
 #[cfg(feature = "slack")]
