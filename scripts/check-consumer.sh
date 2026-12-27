@@ -63,6 +63,36 @@ if ! awk 'NR == 2 && $1 == "soulsteads-chat-connector" { found = 1 } END { exit 
 fi
 printf 'All seven adapters implement Chat; only soulsteads-chat-connector is a direct dependency.\n'
 
+
+# Compile the separately selected native Matrix session facade without
+# exposing a direct Matrix SDK dependency or starting a network session.
+native="$scratch/matrix-native"
+mkdir -p "$native/src"
+cat > "$native/Cargo.toml" <<'TOML'
+[package]
+name = "matrix-native-session-boundary"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+soulsteads-chat-connector = { path = "../crate", default-features = false, features = ["matrix-native"] }
+TOML
+cat > "$native/src/lib.rs" <<'RS'
+use soulsteads_chat_connector::{Error, matrix_native::{NativeMatrixSession, RestoreSession}};
+pub async fn restore_native(input: RestoreSession<'_>) -> Result<NativeMatrixSession, Error> {
+    NativeMatrixSession::restore(input).await
+}
+RS
+cp "$crate/Cargo.lock" "$native/Cargo.lock"
+cargo check --offline --manifest-path "$native/Cargo.toml"
+native_tree="$(cargo tree --offline --locked --manifest-path "$native/Cargo.toml" --edges normal --depth 1 --prefix none --format '{p}')"
+if ! awk 'NR == 2 && $1 == "soulsteads-chat-connector" { found = 1 } END { exit !(NR == 2 && found) }' <<< "$native_tree"; then
+    printf 'Unexpected direct native Matrix consumer dependencies:\n%s\n' "$native_tree" >&2
+    exit 1
+fi
+printf 'The native Matrix session facade needs only the Connector as a direct SDK dependency.\n'
+
 cat > "$consumer/Cargo.toml" <<'TOML'
 [package]
 name = "chat-consumer-smoke"

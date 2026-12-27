@@ -28,6 +28,8 @@ dependency and run a complete reply flow without a provider account.
 [Mattermost](MATTERMOST.md) · [Matrix](MATRIX.md) ·
 [WhatsApp Business](WHATSAPP.md) · [Web chat](WEB.md)
 
+[Native Matrix SDK session preview (plaintext only)](MATRIX-NATIVE.md)
+
 ## Rust API reference
 
 From the checkout, build the reference for the version you're using:

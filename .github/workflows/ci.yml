@@ -46,6 +46,10 @@ jobs:
       - run: cargo test --locked --no-default-features --features discord
       - run: cargo test --locked --no-default-features --features mattermost
       - run: cargo test --locked --no-default-features --features matrix
+      - run: cargo test --locked --no-default-features --features matrix-native
+      - name: Refuse unified E2EE in the native Matrix plaintext preview
+        if: runner.os == 'Linux'
+        run: bash scripts/check-matrix-native-encryption-guard.sh
       - run: cargo test --locked --no-default-features --features whatsapp
       - run: cargo test --locked --no-default-features --features web --all-targets
       - run: cargo package --locked --all-features
