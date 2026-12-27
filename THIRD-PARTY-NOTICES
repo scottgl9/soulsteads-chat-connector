@@ -1,4 +1,4 @@
-soulsteads-chat-connector 0.2.0 - third-party notices
+soulsteads-chat-connector 0.2.1 - third-party notices
 
 These notices cover the locked default and all-provider library
 closures, including the optional native SDKs, and the web developer
@@ -6,8 +6,8 @@ fixtures with their build/test dependencies on Linux and macOS x86-64
 and ARM64. Pinned upstream sources supplement missing archive notices;
 AWS-LC supplemental material is included at the exact archive revisions.
 
-Cargo.toml SHA-256: ea5f05ac000e51b5ee974521bdda6f539617f822d411aedb96c36f7ad468a616
-Cargo.lock SHA-256: 288c07f9c4ed0c8f05b5f7ac1240038d07a2e203b1e2f98c964d2f32e26eaf21
+Cargo.toml SHA-256: 2520c94cb13366bb13b5d6f4b42727fb6e172ca25510c57065a9f0ac658c4669
+Cargo.lock SHA-256: 29b41098c987b5649a02c111208ebe83cb122db25dc7c73c047ee74818d3589b
 Distinct crates across the selected builds: 313
 
 DEPENDENCY INDEX
