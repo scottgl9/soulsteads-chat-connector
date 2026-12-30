@@ -211,7 +211,7 @@ impl Matrix {
         }
         let mut url = endpoint(&self.base, &["sync"])?;
         let initial = since.is_none();
-        let filter = json!({
+        let mut filter = json!({
             "presence": {"types": []},
             "account_data": {"types": []},
             "room": {
@@ -229,8 +229,13 @@ impl Matrix {
                     "limit": if initial { 0 } else { MAX_TIMELINE }
                 }
             }
-        })
-        .to_string();
+        });
+        if initial {
+            // Synapse caches /sync by device, cursor and serialized filter.
+            // A checkpoint must describe this startup, even on rapid restart.
+            filter["com.soulsteads.checkpoint"] = json!(uuid::Uuid::new_v4().to_string());
+        }
+        let filter = filter.to_string();
         {
             let mut query = url.query_pairs_mut();
             query.append_pair("set_presence", "offline");
