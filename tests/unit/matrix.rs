@@ -29,6 +29,22 @@ fn next(calls: &Receiver<Call>) -> Call {
 }
 
 #[tokio::test]
+async fn restarts_request_fresh_checkpoints_on_the_same_device() {
+    let (base, calls) = server(vec![
+        ok(json!({"user_id":"@bot:localhost"})),
+        ok(json!({"next_batch":"old"})),
+        ok(json!({"next_batch":"fresh"})),
+    ]);
+    let bot = Matrix::connect(&base, "mock-secret", [ROOM.into()])
+        .await
+        .unwrap();
+    bot.sync(None).await.unwrap();
+    bot.sync(None).await.unwrap();
+    next(&calls);
+    assert_ne!(next(&calls).request, next(&calls).request);
+}
+
+#[tokio::test]
 async fn exact_sync_checkpoint_and_two_reply_routes() {
     use crate::{access::ContextScope, commands::connector_fixture::*};
     let mut threaded = event(
@@ -125,6 +141,7 @@ async fn exact_sync_checkpoint_and_two_reply_routes() {
             assert_eq!(qs["since"], "s + /#?");
         }
         let filter: Value = serde_json::from_str(&qs["filter"]).unwrap();
+        assert_eq!(filter.get("com.soulsteads.checkpoint").is_some(), initial);
         assert_eq!(filter["room"]["rooms"], json!([ROOM]));
         assert_eq!(filter["room"]["timeline"]["limit"], expected_limit);
     }
