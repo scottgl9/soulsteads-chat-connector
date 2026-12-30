@@ -65,6 +65,8 @@ async fn keyboard_callback_ack_and_approval_share_one_authenticated_poll() {
     wrong_prompt["message"]["message_id"] = json!(386);
     let updates = json!({"ok":true,"result":[
         {"update_id":5,"callback_query":good},
+        {"update_id":6,"callback_query":good},
+        {"update_id":6,"callback_query":callback("low")},
         {"update_id":7,"callback_query":good},
         {"update_id":7,"callback_query":good},
         {"update_id":8,"message":{
