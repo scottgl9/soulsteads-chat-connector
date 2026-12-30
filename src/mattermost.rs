@@ -35,7 +35,7 @@ pub use reactions::{
 };
 use reqwest::{Url, header::HeaderValue};
 use serde_json::{Value, json};
-pub use slash::{MattermostSlashCommand, MattermostSlashInvocation};
+pub use slash::{MattermostSlashCommand, MattermostSlashDelivery, MattermostSlashInvocation};
 use std::time::Duration;
 use tokio::{sync::mpsc, task::JoinHandle};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -126,10 +126,6 @@ impl Mattermost {
     /// that the token is for the configured bot, then checks the authenticated
     /// hello before ingesting posts. Reconnection/backfill is caller-owned.
     pub async fn connect(&self) -> Result<Gateway, Error> {
-        self.connect_inner(false).await
-    }
-
-    async fn connect_inner(&self, approvals: bool) -> Result<Gateway, Error> {
         let bot = http::body_json(
             self.client
                 .get(self.endpoint(&["users", "me"]))
@@ -178,7 +174,6 @@ impl Mattermost {
             self.api.as_str().into(),
             self.bot_id.clone(),
             events,
-            approvals,
         ));
         Ok(Gateway {
             inbox,
@@ -194,16 +189,18 @@ pub struct Gateway {
 }
 
 impl Gateway {
-    /// Wait for an event. The socket keeps servicing ping frames independently
+    /// Wait for a post, skipping reactions. The socket keeps servicing ping frames independently
     /// of the caller. Drop the connection after a terminal error.
     pub async fn next_message(&mut self) -> Result<Message, Error> {
-        match self.next_event().await? {
-            MattermostApprovalEvent::Message(message) => Ok(message),
-            MattermostApprovalEvent::Reaction(_) => Err(Error::Payload),
+        loop {
+            if let MattermostApprovalEvent::Message(message) = self.next_event().await? {
+                return Ok(message);
+            }
         }
     }
 
-    async fn next_event(&mut self) -> Result<MattermostApprovalEvent, Error> {
+    /// Read posts and approval reaction candidates on the same authenticated socket.
+    pub async fn next_event(&mut self) -> Result<MattermostApprovalEvent, Error> {
         if let Some(event) = self.inbox.recv().await {
             return Ok(event);
         }
@@ -487,7 +484,6 @@ async fn drive(
     origin: String,
     bot: String,
     events: mpsc::Sender<MattermostApprovalEvent>,
-    approvals: bool,
 ) -> Result<(), Error> {
     loop {
         tokio::select! {
@@ -495,7 +491,7 @@ async fn drive(
             packet = receive(&mut socket) => {
                 let packet = packet?;
                 let event = posted(&packet, &origin, &bot).map(MattermostApprovalEvent::Message)
-                    .or_else(|| approvals.then(|| reactions::parse(&packet,&origin,&bot)).flatten().map(MattermostApprovalEvent::Reaction));
+                    .or_else(|| reactions::parse(&packet, &origin, &bot).map(MattermostApprovalEvent::Reaction));
                 if let Some(event) = event {
                     events.try_send(event).map_err(|error| match error {
                         mpsc::error::TrySendError::Full(_) => Error::GatewayBackpressure,

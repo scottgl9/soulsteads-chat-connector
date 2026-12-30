@@ -51,6 +51,15 @@ webhook. Use the existing token constructor; it accepts a positive numeric
 bot identifier up to 20 digits and an ASCII secret up to 128 characters.
 The check never changes the default behavior of the constructor or polling.
 
+## Start with a command menu
+
+Call `telegram.connect(&catalog, TelegramCommandScope::Chat(chat_id)).await?`
+once before polling. Use an installation setting for the chat ID. This checks
+bot identity and webhook status, then merges the catalog into that scope.
+Existing commands with other names stay in place. A matching menu needs no
+write. Use `AllPrivateChats` only when the menu belongs in every private chat.
+The constructor alone does no network I/O.
+
 ## Native in-message choices
 
 Once your app has admitted a registered command, call
@@ -59,9 +68,10 @@ ten `TelegramChoice` entries to display inline buttons. The connector keeps
 the exact chat and topic. IDs are opaque ASCII tokens (1–48 characters:
 letters, digits, underscores, hyphens); never put arguments or secrets in them.
 
-1. Use `Telegram::poll_interactive` as your **one** poller. Set the last argument
-   to `true` if you also use [approval reactions](REACTION-APPROVALS.md), or
-   `false` for messages and inline-button callbacks only.
+1. Run one `Telegram::poll` loop. It requests messages, callbacks and
+   [approval reactions](REACTION-APPROVALS.md) together. To exclude reactions
+   use `poll_interactive(offset, wait_seconds, false)`. The `messages` field
+   duplicates the message subset of `events`. Process only one view.
 2. Handle `batch.events` in sequence. `TelegramInteractiveEvent::Message`,
    `Choice`, and `Reaction` share one ordered stream, so later text cannot
    jump ahead of an earlier click. Save `batch.next_offset` after safely

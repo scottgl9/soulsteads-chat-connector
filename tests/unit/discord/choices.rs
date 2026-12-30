@@ -147,7 +147,7 @@ async fn discord_menu_components_roundtrip_in_exact_thread_and_main() {
                 .await
                 .unwrap();
             socket.next().await.unwrap().unwrap();
-            let ready = json!({"op":0,"s":1,"t":"READY","d":{"user":{"id":"100"}}});
+            let ready = json!({"op":0,"s":1,"t":"READY","d":{"user":{"id":"100"},"application":{"id":"100"}}});
             socket
                 .send(Frame::Text(ready.to_string().into()))
                 .await

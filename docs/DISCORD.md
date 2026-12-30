@@ -27,7 +27,10 @@ If a session can't be recovered, the example reports the gap and stops. See the 
 
 For messages in servers, explicitly choose `discord::Scope::DirectAndGuildMessages`,
 enable the Message Content intent in the Discord Developer Portal, and grant
-the bot access to the channels and threads it should use.
+the bot access to the channels and threads it should use. This scope
+receives native commands, component clicks and approval reactions by default
+for guilds where the bot is installed. Check each guild and channel against
+your installation settings. Direct-message scope stays private by default.
 
 ## Use it in your app
 
@@ -49,6 +52,10 @@ async fn serve(
                     discord.reply(&message, "pong").await?;
                 }
             }
+            // This example only handles personal messages.
+            ListenerEvent::ApplicationCommand(_)
+            | ListenerEvent::ComponentInteraction(_)
+            | ListenerEvent::ApprovalReaction(_) => continue,
             ListenerEvent::Gap { reason, error } => {
                 eprintln!("Discord may have missed messages: {reason:?} ({error})");
                 // Start from now, without pretending missed events were recovered.
@@ -68,7 +75,7 @@ expire resume sessions and this crate doesn't shard or fetch history.
 ## Control recovery yourself
 
 If you need a different recovery policy, use `Discord::connect` directly.
-Read `Gateway::next_message` until it returns an error so queued events drain,
+Read `Gateway::next_event` until it returns an error so queued events drain,
 then call `Gateway::take_recovery`:
 
 - `Recovery::Resume(mut ticket)`: call `discord.resume(&mut ticket).await`
@@ -84,11 +91,13 @@ an application restart.
 
 ## Native slash commands
 
-1. Call `register_guild_command` for one explicitly configured, no-options
-   catalog command in a single guild. Store Discord's returned command ID beside
-   the catalog entry. This does not register global commands or remove other commands.
-2. Use `connect_with_guild_commands` and read `Gateway::next_event()`. Native
-   `ApplicationCommand` events remain separate from ordinary messages.
+1. Call `discord.connect_guild(scope, guild_id, &catalog).await?` to publish
+   the configured commands and open a gateway for that guild's interactions.
+   The returned command IDs follow catalog order. Each registration updates
+   one name. A partial failure can leave earlier registrations in place.
+2. Read `Gateway::next_event`. For an already registered catalog, use
+   `connect_with_guild_commands` to limit interactions to one guild or
+   `connect(Scope::DirectAndGuildMessages)` for all installed guilds.
 3. Check the exact registered command ID, guild, actor, and physical channel.
    Discord threads have their own channel IDs.
 4. Call `acknowledge_guild_command` promptly. It sends one ephemeral response
@@ -100,10 +109,9 @@ options. Buttons and static selects are supported separately as
 
 ### Guild approval reactions
 
-Use `connect_with_guild_controls(scope, guild_id, commands, approval_reactions)`
-for just the guild features the host wants. Use `Gateway::next_event`:
-`next_message` never presents a reaction as a chat message. This opts into
-Discord's Guild Message Reactions intent; the bot needs permission to send the
+Guild connections request the Guild Message Reactions intent automatically.
+Use `connect_with_guild_controls` to explicitly limit event types for a guild.
+`Gateway::next_message` skips interactions. The bot needs permission to send the
 prompt and add reactions in the target channel or thread.
 
 After resolving an incoming guild message's physical channel context, call
@@ -122,7 +130,7 @@ No approval decision is executed by the library.
 
 ## In-message choices
 
-1. Use the opt-in guild command Gateway and read `Gateway::next_event` for
+1. Use a guild connection and read `Gateway::next_event` for
    native `ComponentInteraction` events.
 2. Authorize and post a `DiscordMenuSpec` with up to five buttons or 25 static
    single-select options. The menu stays in the exact channel or thread.

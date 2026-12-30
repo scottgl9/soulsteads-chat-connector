@@ -28,11 +28,11 @@ async fn host_bot_api_preserves_raw_poll_order_and_leaves_offset_to_the_caller()
     );
     assert_eq!(
         calls[0].body,
-        json!({"timeout": 0, "allowed_updates": ["message", "callback_query"]})
+        json!({"timeout": 0, "allowed_updates": ["message", "callback_query", "message_reaction"]})
     );
     assert_eq!(
         calls[1].body,
-        json!({"offset": 37, "timeout": 30, "allowed_updates": ["message"]})
+        json!({"offset": 37, "timeout": 30, "allowed_updates": ["message", "message_reaction"]})
     );
 }
 
@@ -335,6 +335,17 @@ async fn readiness_second_request_cannot_exceed_the_total_deadline() {
 }
 
 #[tokio::test]
+async fn stale_reactions_cannot_rewind_the_default_poll_offset() {
+    let updates = json!({"ok":true,"result":[{"update_id":42,"message_reaction":{}}]});
+    let (url, _calls) = server(vec![(200, "", updates.to_string())]);
+    let mut bot = Telegram::new("10:fixture").unwrap();
+    bot.origin = url;
+    let batch = bot.poll(Some(51), 1).await.unwrap();
+    assert!(batch.events.is_empty());
+    assert_eq!(batch.next_offset, None);
+}
+
+#[tokio::test]
 async fn poll_and_reply_keep_topic_and_message_and_advance_ignored_updates() {
     use crate::{access::ContextScope, commands::connector_fixture::*};
     let updates = json!({"ok":true,"result":[
@@ -391,7 +402,10 @@ async fn poll_and_reply_keep_topic_and_message_and_advance_ignored_updates() {
             .any(|line| line.to_ascii_lowercase().starts_with("authorization:"))
     );
     assert_eq!(poll.body["offset"], 71);
-    assert_eq!(poll.body["allowed_updates"], json!(["message"]));
+    assert_eq!(
+        poll.body["allowed_updates"],
+        json!(["message", "callback_query", "message_reaction"])
+    );
     let reply = calls.recv().unwrap();
     assert!(
         reply

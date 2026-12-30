@@ -224,7 +224,7 @@ impl<'a> BotApi<'a> {
         wait_seconds: u8,
         allow_callbacks: bool,
     ) -> Result<BotApiReply, BotApiError> {
-        self.poll_host_raw(offset, wait_seconds, allow_callbacks, false)
+        self.poll_host_raw(offset, wait_seconds, allow_callbacks, true)
             .await
             .map(|(reply, _)| reply)
     }
@@ -557,12 +557,25 @@ pub enum TelegramReadiness {
     ActiveWebhook,
 }
 
-#[derive(Debug)]
 pub struct Batch {
+    /// Message-only view for existing consumers. For all updates use `events`.
     pub messages: Vec<Message>,
+    /// Messages, inline callbacks and individual approval candidates in wire order.
+    /// Process this stream once before advancing the offset.
+    pub events: Vec<TelegramInteractiveEvent>,
     /// Persist this only after your app has safely handled this batch. When
     /// no events were returned, keep using the previous offset.
     pub next_offset: Option<i64>,
+}
+
+impl std::fmt::Debug for Batch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Batch")
+            .field("messages", &self.messages)
+            .field("event_count", &self.events.len())
+            .field("next_offset", &self.next_offset)
+            .finish()
+    }
 }
 
 impl Telegram {
@@ -643,33 +656,23 @@ impl Telegram {
         Ok(response["result"].take())
     }
 
-    /// Long-poll for ordinary messages. Do not run multiple pollers for the
-    /// same bot or combine polling with an active webhook.
+    /// Use one poller for messages, buttons and individual reactions. Telegram
+    /// requires administrator access to deliver reactions in groups.
     pub async fn poll(&self, offset: Option<i64>, wait_seconds: u8) -> Result<Batch, Error> {
-        let payload = self
-            .poll_updates(offset, wait_seconds, &["message"])
-            .await?;
-        let events = payload["result"].as_array().ok_or(Error::Payload)?;
-        let mut batch = Batch {
-            messages: vec![],
-            next_offset: None,
-        };
-        for update in events {
-            let update_id = update["update_id"]
-                .as_i64()
-                .filter(|id| *id >= 0)
-                .ok_or(Error::Payload)?;
-            let next = update_id.checked_add(1).ok_or(Error::Payload)?;
-            batch.next_offset = Some(
-                batch
-                    .next_offset
-                    .map_or(next, |previous| previous.max(next)),
-            );
-            if let Some(message) = self.message(update_id, &update["message"])? {
-                batch.messages.push(message);
-            }
-        }
-        Ok(batch)
+        let batch = self.poll_interactive(offset, wait_seconds, true).await?;
+        let messages = batch
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                TelegramInteractiveEvent::Message(message) => Some(message.clone()),
+                _ => None,
+            })
+            .collect();
+        Ok(Batch {
+            messages,
+            events: batch.events,
+            next_offset: batch.next_offset,
+        })
     }
 
     async fn poll_updates(

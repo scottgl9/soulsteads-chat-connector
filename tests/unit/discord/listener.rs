@@ -74,7 +74,7 @@ async fn discord_gateway_starts_tls_alongside_native_matrix() {
 async fn message_id(listener: &mut Listener<'_>) -> String {
     match listener.next_event().await.unwrap() {
         ListenerEvent::Message(message) => message.event_id().to_owned(),
-        ListenerEvent::Gap { .. } => panic!("expected message"),
+        _ => panic!("expected message"),
     }
 }
 
@@ -210,4 +210,57 @@ async fn auth_failure_is_terminal_without_resume() {
     })
     .await
     .unwrap();
+}
+
+#[tokio::test]
+async fn guild_listener_delivers_native_events_without_feature_switches() {
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("ws://{}", server.local_addr().unwrap());
+    let peer = tokio::spawn(async move {
+        let (mut socket, identify) = hello(&server).await;
+        assert_ne!(
+            identify["d"]["intents"].as_u64().unwrap() & super::super::GUILD_MESSAGE_REACTIONS,
+            0
+        );
+        let mut identity = ready();
+        identity["d"]["application"] = json!({"id":"100"});
+        send(&mut socket, identity).await;
+        let interaction = json!({"op":0,"s":2,"t":"INTERACTION_CREATE","d":{
+            "id":"123","application_id":"100","type":2,"token":"synthetic-only",
+            "guild_id":"900","channel_id":"300","member":{"user":{"id":"200"}},
+            "data":{"id":"450","name":"ping","type":1}
+        }});
+        send(&mut socket, interaction.clone()).await;
+        let mut button = interaction;
+        button["s"] = json!(3);
+        button["d"]["type"] = json!(3);
+        button["d"]["id"] = json!("124");
+        button["d"]["message"] = json!({"id":"500","author":{"id":"100"},"channel_id":"300"});
+        button["d"]["data"] = json!({"component_type":2,"custom_id":"menu:blue"});
+        send(&mut socket, button).await;
+        send(
+            &mut socket,
+            json!({"op":0,"s":4,"t":"MESSAGE_REACTION_ADD","d":{
+                "guild_id":"900","channel_id":"300","message_id":"500","user_id":"200",
+                "member":{"user":{"id":"200"}},"emoji":{"name":"✅","id":null}
+            }}),
+        )
+        .await;
+    });
+    let bot = Discord::new("fixture.bot.token", "100").unwrap();
+    let scope = Scope::DirectAndGuildMessages;
+    let gateway = bot.connect_to(&endpoint, scope).await.unwrap();
+    let mut listener = Listener::new(&bot, scope, gateway);
+    let command = listener.next_event().await.unwrap();
+    assert!(!format!("{command:?}").contains("synthetic-only"));
+    assert!(
+        matches!(command,ListenerEvent::ApplicationCommand(c) if c.guild_id()=="900" && c.name()=="ping")
+    );
+    assert!(
+        matches!(listener.next_event().await.unwrap(),ListenerEvent::ComponentInteraction(c) if c.message_id()=="500")
+    );
+    assert!(
+        matches!(listener.next_event().await.unwrap(),ListenerEvent::ApprovalReaction(r) if r.post_id()=="500")
+    );
+    peer.await.unwrap();
 }

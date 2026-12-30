@@ -11,7 +11,7 @@ use soulsteads_chat_connector::telegram::{
 async fn typed_poll_retains_batch_order_sparse_coordinates_and_callback_fields() {
     let (base, peer) = fixture(|method, body| match method {
         "getUpdates" if body["offset"] == 6 => {
-            assert_eq!(body, json!({"offset":6,"timeout":30,"allowed_updates":["message","callback_query"]}));
+            assert_eq!(body, json!({"offset":6,"timeout":30,"allowed_updates":["message","callback_query","message_reaction"]}));
             json!({"ok":true,"result":[
                 {"update_id":9,"message":{"message_id":3,"chat":{"id":-20,"type":"supergroup"},
                     "is_topic_message":true,"message_thread_id":7,"from":{"id":3,"is_bot":false},
@@ -670,4 +670,31 @@ async fn error_fixture(
     let base = format!("http://{}", listener.local_addr().unwrap());
     let peer = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     (base, peer)
+}
+
+#[tokio::test]
+async fn default_poll_exposes_only_unambiguous_reaction_candidates() {
+    let (base, peer) = fixture(|method, body| {
+        assert_eq!(method, "getUpdates");
+        assert_eq!(
+            body["allowed_updates"],
+            json!(["message", "callback_query", "message_reaction"])
+        );
+        let up = |id| host_reaction(id, json!([]), json!([{"type":"emoji","emoji":"👍"}]));
+        json!({"ok":true,"result":[up(6),up(7),up(7),up(4)]})
+    })
+    .await;
+    let bot = BotApi::new(&base, "fixture");
+    let rows = bot
+        .poll_updates(Some(5), 0, true)
+        .await
+        .unwrap()
+        .updates
+        .unwrap();
+    assert_eq!(
+        rows[0].reaction.as_ref().unwrap().decision(),
+        TelegramApprovalDecision::Approve
+    );
+    assert!(rows[1..].iter().all(|row| row.reaction.is_none()));
+    peer.abort();
 }

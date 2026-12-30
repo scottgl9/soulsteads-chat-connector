@@ -125,7 +125,7 @@ async fn registered_menu_command_still_requires_original_actor_and_topic() {
     assert_eq!(batch.next_offset, Some(105));
     assert_eq!(
         calls.recv().unwrap().body["allowed_updates"],
-        json!(["message"])
+        json!(["message", "callback_query", "message_reaction"])
     );
     let admitted: Vec<_> = batch
         .messages
@@ -152,4 +152,58 @@ async fn registered_menu_command_still_requires_original_actor_and_topic() {
     assert_eq!(reply.body["message_thread_id"], 7);
     assert_eq!(reply.body["reply_parameters"]["message_id"], 103);
     assert!(calls.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn connect_merges_configured_commands_once_and_refuses_active_webhooks() {
+    let ready = json!({"id":123,"is_bot":true});
+    let free = json!({"url":""});
+    let current = json!([{"command":"help","description":"Help"}]);
+    let merged =
+        json!([{"command":"help","description":"Help"},{"command":"ping","description":"Ping"}]);
+    let responses = [
+        ready.clone(),
+        free.clone(),
+        current,
+        json!(true),
+        ready.clone(),
+        free,
+        merged.clone(),
+        ready,
+        json!({"url":"https://example.org/webhook"}),
+    ];
+    let (origin, calls) = server(
+        responses
+            .into_iter()
+            .map(|result| (200, "", json!({"ok":true,"result":result}).to_string()))
+            .collect(),
+    );
+    let mut bot = Telegram::new("123:fixture").unwrap();
+    bot.origin = origin;
+    let commands = [CommandSpec {
+        name: "ping",
+        description: "Ping",
+    }];
+    let catalog = CommandCatalog::new(&commands).unwrap();
+    let scope = TelegramCommandScope::Chat(-42);
+    bot.connect(&catalog, scope).await.unwrap();
+    bot.connect(&catalog, scope).await.unwrap();
+    assert_eq!(
+        bot.connect(&catalog, scope).await,
+        Err(Error::Configuration)
+    );
+    let requests: Vec<_> = calls.iter().collect();
+    assert_eq!(requests.len(), 9);
+    for i in [2, 6] {
+        assert!(requests[i].request.contains("/getMyCommands "));
+        assert_eq!(
+            requests[i].body["scope"],
+            json!({"type":"chat","chat_id":-42})
+        );
+    }
+    assert!(requests[3].request.contains("/setMyCommands "));
+    assert_eq!(
+        requests[3].body,
+        json!({"commands":merged,"scope":{"type":"chat","chat_id":-42}})
+    );
 }

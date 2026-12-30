@@ -215,6 +215,8 @@ impl Matrix {
             .sync_with_interactions(since, &[], menus, policy)
             .await?;
         let mut batch = Batch {
+            connector: self.connector.clone(),
+            reactions: vec![],
             next_batch: result.next_batch,
             messages: vec![],
             limited_rooms: result.limited_rooms,
@@ -241,14 +243,75 @@ impl Matrix {
         approvals: &[&MatrixApprovalMenu],
         policy: &AccessPolicy<'_>,
     ) -> Result<MatrixInteractionSync, Error> {
-        if choices.len().saturating_add(approvals.len()) > 64 {
-            return Err(Error::Configuration);
+        let active = active_menus(&self.connector, choices, approvals, policy)?;
+        let result = self.sync_interaction_events(since, Some(&active)).await?;
+        Ok(result.resolve_approvals(approvals, policy))
+    }
+}
+
+fn active_menus<'a>(
+    connector: &Arc<()>,
+    choices: &[&'a MatrixChoiceMenu],
+    approvals: &[&'a MatrixApprovalMenu],
+    policy: &AccessPolicy<'_>,
+) -> Result<Vec<&'a MatrixChoiceMenu>, Error> {
+    if choices.len().saturating_add(approvals.len()) > 64 {
+        return Err(Error::Configuration);
+    }
+    if choices
+        .iter()
+        .copied()
+        .chain(approvals.iter().map(|a| &a.menu))
+        .any(|menu| !Arc::ptr_eq(connector, &menu.connector))
+    {
+        return Err(Error::WrongDestination);
+    }
+    let mut active = choices.to_vec();
+    active.extend(
+        approvals
+            .iter()
+            .filter(|a| policy.allows(&a.origin, Interaction::Approval))
+            .map(|a| &a.menu),
+    );
+    Ok(active)
+}
+
+impl Batch {
+    /// Match the default sync's native reactions before saving its cursor.
+    /// Only live handles from this connector can yield choices or approvals.
+    pub fn into_interactions(
+        self,
+        choices: &[&MatrixChoiceMenu],
+        approvals: &[&MatrixApprovalMenu],
+        policy: &AccessPolicy<'_>,
+    ) -> Result<MatrixInteractionSync, Error> {
+        let active = active_menus(&self.connector, choices, approvals, policy)?;
+        let mut events = Vec::with_capacity(self.messages.len() + self.reactions.len());
+        let mut messages = self.messages.into_iter().map(MatrixInteraction::Message);
+        let mut previous = 0;
+        for (index, choice) in self.reactions {
+            events.extend(messages.by_ref().take(index - previous));
+            previous = index + 1;
+            if active.iter().any(|menu| menu.matches(&choice)) {
+                events.push(MatrixInteraction::Choice(choice));
+            }
         }
-        if choices.iter().any(|menu| !menu.belongs_to(self))
-            || approvals.iter().any(|menu| !menu.menu.belongs_to(self))
-        {
-            return Err(Error::WrongDestination);
+        events.extend(messages);
+        Ok(MatrixInteractionSync {
+            events,
+            next_batch: self.next_batch,
+            limited_rooms: self.limited_rooms,
         }
+        .resolve_approvals(approvals, policy))
+    }
+}
+
+impl MatrixInteractionSync {
+    fn resolve_approvals(
+        mut self,
+        approvals: &[&MatrixApprovalMenu],
+        policy: &AccessPolicy<'_>,
+    ) -> Self {
         let approved: HashMap<_, _> = approvals
             .iter()
             .copied()
@@ -264,11 +327,8 @@ impl Matrix {
                 })
                 .copied()
         };
-        let mut active = choices.to_vec();
-        active.extend(approved.values().map(|menu| &menu.menu));
-        let mut result = self.sync_interaction_events(since, &active).await?;
         let mut votes = HashMap::new();
-        for event in &result.events {
+        for event in &self.events {
             if let MatrixInteraction::Choice(event) = event
                 && get_approval(event).is_some()
             {
@@ -281,7 +341,7 @@ impl Matrix {
             }
         }
         let mut seen = HashSet::new();
-        result.events = result
+        self.events = self
             .events
             .into_iter()
             .filter_map(|event| {
@@ -309,9 +369,11 @@ impl Matrix {
                 }))
             })
             .collect();
-        Ok(result)
+        self
     }
+}
 
+impl Matrix {
     /// Reply in the original room/thread with numbered labels and seed one
     /// native reaction per choice. No arbitrary command execution or approval.
     /// Menu text plus generated labels must fit the ordinary reply limit.
@@ -397,7 +459,7 @@ impl Matrix {
         &self,
         room: &str,
         event: &Value,
-        menus: &[&MatrixChoiceMenu],
+        menus: Option<&[&MatrixChoiceMenu]>,
     ) -> Option<MatrixChoiceSelection> {
         if event["type"] != "m.reaction" || !event["unsigned"]["redacted_because"].is_null() {
             return None;
@@ -413,20 +475,28 @@ impl Matrix {
         }
         let prompt = id(&relation["event_id"], '$')?;
         let selected = relation["key"].as_str()?;
-        let menu = menus.iter().find(|menu| {
-            room == menu.room && actor == menu.actor && prompt == menu.prompt_event_id
-        })?;
-        let key = menu
-            .choices
-            .iter()
-            .copied()
+        use MatrixChoiceKey::*;
+        let key = [One, Two, Three, Four, Five, Check, Cross]
+            .into_iter()
             .find(|key| key.emoji() == selected)?;
-        Some(MatrixChoiceSelection {
+        let choice = MatrixChoiceSelection {
             event_id: event_id.into(),
             room_id: room.into(),
             actor_id: actor.into(),
             prompt_event_id: prompt.into(),
             key,
-        })
+        };
+        menus
+            .is_none_or(|list| list.iter().any(|menu| menu.matches(&choice)))
+            .then_some(choice)
+    }
+}
+
+impl MatrixChoiceMenu {
+    fn matches(&self, choice: &MatrixChoiceSelection) -> bool {
+        self.room == choice.room_id
+            && self.actor == choice.actor_id
+            && self.prompt_event_id == choice.prompt_event_id
+            && self.choices.contains(&choice.key)
     }
 }

@@ -64,11 +64,11 @@ choices. This module does not add a native listener or a menu renderer.
 
 ## Native menu support
 
-Telegram supports `Telegram::register_commands(&catalog, scope)`.
+Use `Telegram::connect(&catalog, scope)` to merge an app's commands at polling
+startup. Use `Telegram::register_commands(&catalog, scope)` to replace a menu.
 Choose `TelegramCommandScope::Chat(configured_chat_id)` to replace the menu
 in a single operator-configured chat, or explicitly choose
-`AllPrivateChats` for that bot. Registration never runs automatically or
-changes who is allowed to use a command. Parse the returned command text
+`AllPrivateChats` for that bot. Registration leaves command permissions unchanged. Parse the returned command text
 and check [command permissions](ACCESS.md) before invoking a handler.
 
 For the host web composer, expose `entries()` through your existing UI
@@ -84,8 +84,8 @@ uses the shared catalog and the same channel, actor, and thread rules.
 Mattermost also supports [buttons and static list pickers](MATTERMOST.md#buttons-and-static-list-pickers)
 on an existing prompt in the exact allowed context.
 
-Discord supports [native guild slash commands](DISCORD.md#native-slash-commands)
-through its Gateway. Slack supports [signed HTTPS slash commands](SLACK.md#native-slash-commands)
+Discord publishes [native guild slash commands](DISCORD.md#native-slash-commands)
+at startup with `connect_guild(scope, guild_id, &catalog)`. Slack supports [signed HTTPS slash commands](SLACK.md#native-slash-commands)
 and optional [Socket Mode slash commands](SLACK.md#native-slash-commands-in-socket-mode).
 Slack classic slash commands cannot be used in threads. The table below
 describes platform capabilities separately from shipped adapter support.

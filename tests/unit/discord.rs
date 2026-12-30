@@ -89,7 +89,7 @@ async fn live_gateway_to_one_exact_rest_reply() {
         assert_eq!(identify["d"]["token"], "mock.bot.token");
         assert_eq!(
             identify["d"]["intents"],
-            DIRECT_MESSAGES | GUILD_MESSAGES | MESSAGE_CONTENT
+            DIRECT_MESSAGES | GUILD_MESSAGES | MESSAGE_CONTENT | GUILD_MESSAGE_REACTIONS
         );
         let mut robot = event("398", true);
         robot["author"]["bot"] = json!(true);
@@ -97,7 +97,7 @@ async fn live_gateway_to_one_exact_rest_reply() {
         command["content"] = json!(TEXT);
         for packet in [
             json!({"op":0,"s":1,"t":"MESSAGE_CREATE","d":event("397",true)}),
-            json!({"op":0,"s":2,"t":"READY","d":{"user":{"id":"100"}}}),
+            json!({"op":0,"s":2,"t":"READY","d":{"user":{"id":"100"},"application":{"id":"100"}}}),
             json!({"op":0,"s":3,"t":"MESSAGE_CREATE","d":robot}),
             json!({"op":0,"s":4,"t":"MESSAGE_CREATE","d":command}),
             json!({"op":1,"d":null}),
@@ -592,7 +592,8 @@ async fn guild_command_gateway_to_one_private_acknowledgement() {
         let frame = socket.next().await.unwrap().unwrap();
         let identify: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
         assert_eq!(identify["op"], 2);
-        let ready = json!({"op":0,"s":1,"t":"READY","d":{"user":{"id":"100"}}});
+        let ready =
+            json!({"op":0,"s":1,"t":"READY","d":{"user":{"id":"100"},"application":{"id":"100"}}});
         socket
             .send(Frame::Text(ready.to_string().into()))
             .await

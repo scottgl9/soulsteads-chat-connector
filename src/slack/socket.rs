@@ -218,7 +218,7 @@ impl SlackSocketMode<'_> {
                     SlackSocketChoice::parse(self.slack, body).map(SlackSocketEvent::Choice)
                 }
                 "events_api" if body["event"]["type"] == "reaction_added" => {
-                    SlackSocketReaction::parse(self.slack, body)
+                    SlackSocketReaction::parse(&self.slack.workspace, &self.slack.app, body)
                         .map(SlackSocketEvent::ApprovalReaction)
                 }
                 "events_api" if body["type"] == "event_callback" => {

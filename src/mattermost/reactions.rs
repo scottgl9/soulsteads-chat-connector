@@ -67,13 +67,11 @@ impl MattermostPendingReactionApproval {
 }
 
 impl Mattermost {
-    /// Opt in to individual added reaction events on the existing authenticated gateway.
+    /// Compatibility wrapper for the default gateway with typed events.
     pub async fn connect_with_approval_reactions(
         &self,
     ) -> Result<MattermostApprovalGateway, Error> {
-        self.connect_inner(true)
-            .await
-            .map(MattermostApprovalGateway)
+        self.connect().await.map(MattermostApprovalGateway)
     }
 
     async fn require_human_approver(&self, actor: &str) -> Result<(), Error> {

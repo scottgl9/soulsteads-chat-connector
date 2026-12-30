@@ -6,16 +6,35 @@ use tokio::time::{Instant, sleep_until};
 const MAX_RESUME_ATTEMPTS: u32 = 4;
 const FIRST_RETRY: Duration = Duration::from_millis(250);
 
-/// A normalized incoming message or a discontinuity in the stream.
-#[derive(Debug)]
+/// A normalized incoming message, native guild interaction or delivery gap.
 pub enum ListenerEvent {
     Message(Message),
+    ApplicationCommand(super::ApplicationCommand),
+    ComponentInteraction(super::ComponentInteraction),
+    ApprovalReaction(super::DiscordApprovalReaction),
     /// Some inbound events may be missing. The listener will not silently
     /// start a new session; call [Listener::start_new_session] to continue.
     Gap {
         reason: GapReason,
         error: Error,
     },
+}
+
+// Never format one-shot callback tokens or component data.
+impl std::fmt::Debug for ListenerEvent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Message(m) => f.debug_tuple("Message").field(m).finish(),
+            Self::ApplicationCommand(_) => f.write_str("ApplicationCommand"),
+            Self::ComponentInteraction(_) => f.write_str("ComponentInteraction"),
+            Self::ApprovalReaction(_) => f.write_str("ApprovalReaction"),
+            Self::Gap { reason, error } => f
+                .debug_struct("Gap")
+                .field("reason", reason)
+                .field("error", error)
+                .finish(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,7 +98,7 @@ impl<'a> Listener<'a> {
         }
     }
 
-    /// Get the next message or delivery gap. The listener will try up to four
+    /// Get the next message, interaction or delivery gap. The listener will try up to four
     /// resumes with 250 ms, 500 ms, 1 s and 2 s of backoff, resetting that
     /// budget only after Discord confirms a resume.
     ///
@@ -89,13 +108,23 @@ impl<'a> Listener<'a> {
         loop {
             match &mut self.state {
                 State::Reading(gateway) => {
-                    let result = gateway.next_message().await;
+                    use super::GatewayEvent;
+                    let result = gateway.next_event().await;
                     if gateway.resume_status() == ResumeStatus::Resumed {
                         self.resume_attempts = 0;
                         self.retry_at = None;
                     }
                     match result {
-                        Ok(message) => return Ok(ListenerEvent::Message(message)),
+                        Ok(GatewayEvent::Message(m)) => return Ok(ListenerEvent::Message(m)),
+                        Ok(GatewayEvent::ApplicationCommand(c)) => {
+                            return Ok(ListenerEvent::ApplicationCommand(c));
+                        }
+                        Ok(GatewayEvent::ComponentInteraction(c)) => {
+                            return Ok(ListenerEvent::ComponentInteraction(c));
+                        }
+                        Ok(GatewayEvent::ApprovalReaction(r)) => {
+                            return Ok(ListenerEvent::ApprovalReaction(r));
+                        }
                         Err(error) => match gateway.take_recovery() {
                             Some(Recovery::Resume(ticket)) => {
                                 self.state = State::TryingResume { ticket, error };

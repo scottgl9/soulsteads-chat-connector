@@ -14,13 +14,10 @@ standard Telegram reactions: 👍 to approve, 👎 to deny.
 
 ## Bind the prompt and receive a decision
 
-Use one `poll_with_approval_reactions` loop for the bot. It receives ordinary
-messages and individual reaction changes. Process `batch.ordered_events()?`
-when both can change the same state: it joins the two streams in numeric
-Telegram update-ID order (not message ID, timestamp, or strings). Handle
-`TelegramApprovalEvent::Message` and `::Reaction` in order, then persist
-`batch.next_offset` only after durable processing. The existing fields remain
-available for callers that handle the streams independently.
+Run one `Telegram::poll` loop and handle `batch.events` in order. Match
+`TelegramInteractiveEvent::Message`, `Choice` and `Reaction` before saving
+`batch.next_offset`. The narrower `poll_with_approval_reactions` method
+omits button callbacks.
 
 1. Keep Approval rules separate from text and command rules. Call
    `post_reaction_approval` to bind Telegram's message ID to the exact
@@ -39,10 +36,11 @@ records after host restart if they are not persisted.
 
 ## For a host that already owns the Bot API poller
 
-If your product uses `BotApi::poll_updates` and its own message, callback and
-approval handling, use `BotApi::poll_updates_with_approval_reactions` instead.
-Pass the existing offset, wait time and callback flag; the final flag opts
-into individual approval reactions. Do not start a second poller.
+Use `BotApi::poll_updates(offset, wait_seconds, true)` and inspect
+`update.reaction`. The boolean controls inline callbacks. The default
+host poll requests individual reactions. To explicitly exclude reactions,
+use `poll_updates_with_approval_reactions` with the last flag set to `false`.
+Run only one poller per bot.
 
 The returned rows still contain the ordinary `BotUpdate` in provider order.
 Each row may also contain a `BotApprovalReaction` with the reaction's exact

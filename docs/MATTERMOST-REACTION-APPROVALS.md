@@ -8,10 +8,11 @@ add reactions or change server settings.
 
 ## Receive and admit one decision
 
-Use one authenticated `connect_with_approval_reactions` gateway to receive
-ordinary messages and separate individual reaction events. These events
-are not agent messages. Never turn them into inferred commands. The
-regular `connect` ignores reaction events.
+Use `Mattermost::connect` and read `Gateway::next_event` to receive posts and
+individual reactions on one socket. Match `MattermostApprovalEvent::Message`
+and `MattermostApprovalEvent::Reaction` separately. The message-only
+`next_message` helper skips reactions. Existing
+`connect_with_approval_reactions` callers can continue using it.
 
 1. Call `post_reaction_approval` on the admitted human's incoming message
    with a separate `Interaction::Approval` grant.

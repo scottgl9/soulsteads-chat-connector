@@ -19,6 +19,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     discord.reply(&message, "pong").await?;
                 }
             }
+            // This example only handles personal messages.
+            ListenerEvent::ApplicationCommand(_)
+            | ListenerEvent::ComponentInteraction(_)
+            | ListenerEvent::ApprovalReaction(_) => continue,
             ListenerEvent::Gap { reason, error } => {
                 return Err(format!(
                     "Discord may have missed messages ({reason:?}): {error}. Restart explicitly to start a new session."

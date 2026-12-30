@@ -23,9 +23,12 @@ identifies the bot account with `whoami`. The connector receives ordinary
 room, target event, and thread root for `Reply`. The reply includes no
 notification mentions.
 
-Call `sync(None)` to start without replaying existing history, then pass the
-latest opaque `next_batch` to `sync(Some(...))`. Production callers should
-persist the cursor and deduplicate events after handling them. Matrix can
+Call `sync(None)` once for the initial checkpoint. After processing each
+batch, persist its opaque `next_batch` and pass it to `sync(Some(...))`,
+including after a restart. A fresh initial request uses a unique filter
+identifier so Synapse's response cache cannot replay a previous checkpoint.
+Starting over skips unprocessed events. Deduplicate by event ID and consume
+each pending action only once. Matrix can
 truncate a timeline; `limited_rooms` marks those rooms and the example stops
 instead of pretending the batch was complete. The library does not backfill.
 
@@ -38,11 +41,21 @@ is implied by the HTTP fixture tests.
 
 See the [Matrix Client-Server API](https://spec.matrix.org/latest/client-server-api/).
 
+## Receive messages and reactions together
+
+`Matrix::sync` includes native reaction events by default. Keep the batch
+intact and call `batch.into_interactions(&choices, &approvals, &policy)?`
+before saving its cursor. This matches events against active prompt handles
+from this connector, preserves their timeline order and checks current
+approval rules. Reading only `batch.messages` skips selections. Applications
+using `sync_with_interactions` already get the combined stream and should
+continue using a single sync loop.
+
 ## Native reaction choices
 
 Use `Matrix::reply_with_choices` to send a prompt in the original room/thread with up to five numbered emoji choices. The connector pre-seeds the corresponding native reactions on the prompt. Matrix bot accounts cannot register commands in Element’s composer slash menu; these are reactions, not polls or custom slash commands.
 
-Keep the returned `MatrixChoiceMenu` while the prompt is active, and pass it to `Matrix::sync_with_choices`. Selections are matched against the exact prompt event ID, room, original actor, and configured choice key. Encryption state is checked before sending or accepting reactions. `MatrixChoiceSync`’s normal `batch` still contains the same message and gap information; checkpoint its cursor only after handling both messages and selections. Use normal `sync` when no menus are active.
+Keep the returned `MatrixChoiceMenu` while the prompt is active, and pass it to `Matrix::sync_with_choices`. Selections are matched against the exact prompt event ID, room, original actor, and configured choice key. Encryption state is checked before sending or accepting reactions. `MatrixChoiceSync`’s normal `batch` still contains the same message and gap information; checkpoint its cursor only after handling both messages and selections. For a message-only filter use `sync_with_choices(since, &[])`.
 
 A sent prompt remains valid even if a seed could not be confirmed; check `failed_seeds` rather than re-sending the prompt. Store decisions outside the connector: check permissions, expire menus, deduplicate events, and enforce single-use where appropriate. The menu handle belongs to the current connector instance and is not recreated after restart. Visible reactions may be seen by room participants; do not use these choices to collect secrets. No choice runs a command or approves an action directly.
 

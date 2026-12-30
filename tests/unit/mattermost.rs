@@ -599,7 +599,7 @@ async fn mattermost_approval_gateway_pins_issued_prompt_and_rechecks_exact_human
     });
     let mm = Mattermost::new(&site, TOKEN, BOT).unwrap();
     let fixture = async {
-        let mut stream = mm.connect_with_approval_reactions().await.unwrap();
+        let mut stream = mm.connect().await.unwrap();
         let MattermostApprovalEvent::Message(to) = stream.next_event().await.unwrap() else {
             panic!("expected message")
         };

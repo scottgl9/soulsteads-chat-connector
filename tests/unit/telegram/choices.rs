@@ -117,7 +117,7 @@ async fn keyboard_callback_ack_and_approval_share_one_authenticated_poll() {
         ]})
     );
 
-    let batch = bot.poll_interactive(Some(6), 5, true).await.unwrap();
+    let batch = bot.poll(Some(6), 5).await.unwrap();
     let poll = calls.recv().unwrap();
     assert!(poll.request.starts_with("POST /bot1:fixture/getUpdates "));
     assert_eq!(

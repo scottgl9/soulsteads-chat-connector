@@ -87,12 +87,25 @@ pub fn strip_rich_reply_fallback(body: &str, rich_fallback: bool, explicit_reply
 
 /// One successful incremental sync. The caller should checkpoint
 /// `next_batch` only after durably handling the messages and any gaps.
-#[derive(Debug)]
 pub struct Batch {
+    connector: Arc<()>,
+    // Reactions stay private until matched to a live prompt. Keep their
+    // timeline positions so ordinary message callers need no second copy.
+    reactions: Vec<(usize, MatrixChoiceSelection)>,
     pub next_batch: String,
     pub messages: Vec<Message>,
     /// Rooms for which Matrix truncated the timeline. No history is backfilled.
     pub limited_rooms: Vec<String>,
+}
+
+impl std::fmt::Debug for Batch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Batch")
+            .field("next_batch", &self.next_batch)
+            .field("messages", &self.messages)
+            .field("limited_rooms", &self.limited_rooms)
+            .finish_non_exhaustive()
+    }
 }
 
 pub struct Matrix {
@@ -168,18 +181,35 @@ impl Matrix {
     /// Start with `None` to get a checkpoint without delivering old history.
     /// Subsequent calls pass the saved `next_batch` as `since`.
     pub async fn sync(&self, since: Option<&str>) -> Result<Batch, Error> {
-        Ok(self.sync_with_choices(since, &[]).await?.batch)
+        let result = self.sync_interaction_events(since, None).await?;
+        let mut batch = Batch {
+            connector: self.connector.clone(),
+            next_batch: result.next_batch,
+            limited_rooms: result.limited_rooms,
+            messages: Vec::new(),
+            reactions: Vec::new(),
+        };
+        for (i, event) in result.events.into_iter().enumerate() {
+            match event {
+                MatrixInteraction::Message(m) => batch.messages.push(m),
+                MatrixInteraction::Choice(c) => batch.reactions.push((i, c)),
+                MatrixInteraction::Approval(_) => unreachable!("approval needs an active prompt"),
+            }
+        }
+        Ok(batch)
     }
 
     /// Sync ordinary messages and reactions to explicitly supplied active menus.
-    /// Pass an empty list to keep the default message-only timeline filter.
+    /// Pass an empty list to keep the message-only timeline filter.
     pub async fn sync_with_choices(
         &self,
         since: Option<&str>,
         menus: &[&MatrixChoiceMenu],
     ) -> Result<MatrixChoiceSync, Error> {
-        let ordered = self.sync_interaction_events(since, menus).await?;
+        let ordered = self.sync_interaction_events(since, Some(menus)).await?;
         let mut batch = Batch {
+            connector: self.connector.clone(),
+            reactions: vec![],
             next_batch: ordered.next_batch,
             messages: vec![],
             limited_rooms: ordered.limited_rooms,
@@ -198,12 +228,12 @@ impl Matrix {
     async fn sync_interaction_events(
         &self,
         since: Option<&str>,
-        menus: &[&MatrixChoiceMenu],
+        menus: Option<&[&MatrixChoiceMenu]>,
     ) -> Result<MatrixInteractionSync, Error> {
-        if menus.len() > 64 {
+        if menus.is_some_and(|menus| menus.len() > 64) {
             return Err(Error::Configuration);
         }
-        if menus.iter().any(|menu| !menu.belongs_to(self)) {
+        if menus.is_some_and(|menus| menus.iter().any(|menu| !menu.belongs_to(self))) {
             return Err(Error::WrongDestination);
         }
         if since.is_some_and(|cursor| !valid_cursor(cursor)) {
@@ -211,7 +241,7 @@ impl Matrix {
         }
         let mut url = endpoint(&self.base, &["sync"])?;
         let initial = since.is_none();
-        let filter = json!({
+        let mut filter = json!({
             "presence": {"types": []},
             "account_data": {"types": []},
             "room": {
@@ -221,7 +251,7 @@ impl Matrix {
                 "account_data": {"types": []},
                 "ephemeral": {"types": []},
                 "timeline": {
-                    "types": if menus.is_empty() {
+                    "types": if menus.is_some_and(|menus| menus.is_empty()) {
                         vec!["m.room.message"]
                     } else {
                         vec!["m.room.message", "m.reaction"]
@@ -229,8 +259,13 @@ impl Matrix {
                     "limit": if initial { 0 } else { MAX_TIMELINE }
                 }
             }
-        })
-        .to_string();
+        });
+        if initial {
+            // Synapse caches /sync by device, cursor and serialized filter.
+            // A checkpoint must describe this startup, even on rapid restart.
+            filter["com.soulsteads.checkpoint"] = json!(uuid::Uuid::new_v4().to_string());
+        }
+        let filter = filter.to_string();
         {
             let mut query = url.query_pairs_mut();
             query.append_pair("set_presence", "offline");
