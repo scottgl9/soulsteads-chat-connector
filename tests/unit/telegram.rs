@@ -335,6 +335,36 @@ async fn readiness_second_request_cannot_exceed_the_total_deadline() {
 }
 
 #[tokio::test]
+async fn stale_rows_neither_replay_messages_nor_rewind_poll_cursors() {
+    let row = |id| {
+        json!({"update_id":id,"message":{"chat":{"id":-1005},"from":{"id":92,"is_bot":false},
+        "message_id":11,"text":"hello"}})
+    };
+    let reply = |rows: Value| (200, "", json!({"ok":true,"result":rows}).to_string());
+    let stale = reply(json!([row(42),{"update_id":44,"message_reaction":{}}]));
+    let mixed = reply(json!([row(42), row(51), row(43)]));
+    let (url, calls) = server(vec![stale.clone(), stale, mixed.clone(), mixed]);
+    let mut bot = Telegram::new("10:fixture").unwrap();
+    bot.origin = url;
+    for expected in [None, Some(52)] {
+        let plain = bot.poll(Some(51), 1).await.unwrap();
+        assert_eq!(plain.messages.len(), usize::from(expected.is_some()));
+        assert_eq!(plain.next_offset, expected);
+        assert_eq!(
+            calls.recv().unwrap().body["allowed_updates"],
+            json!(["message"])
+        );
+        let interactive = bot.poll_interactive(Some(51), 1, true).await.unwrap();
+        assert_eq!(interactive.events.len(), usize::from(expected.is_some()));
+        assert_eq!(interactive.next_offset, expected);
+        assert_eq!(
+            calls.recv().unwrap().body["allowed_updates"],
+            json!(["message", "callback_query", "message_reaction"])
+        );
+    }
+}
+
+#[tokio::test]
 async fn poll_and_reply_keep_topic_and_message_and_advance_ignored_updates() {
     use crate::{access::ContextScope, commands::connector_fixture::*};
     let updates = json!({"ok":true,"result":[
