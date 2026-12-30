@@ -176,10 +176,7 @@ async fn polling_preserves_raw_message_and_exposes_only_exact_mention_evidence()
             .request
             .starts_with("POST /bot123:fixture/getUpdates ")
     );
-    assert_eq!(
-        request.body["allowed_updates"],
-        json!(["message", "callback_query", "message_reaction"])
-    );
+    assert_eq!(request.body["allowed_updates"], json!(["message"]));
     assert!(calls.try_recv().is_err());
 }
 

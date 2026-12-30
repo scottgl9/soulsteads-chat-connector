@@ -119,7 +119,7 @@ async fn keyboard_callback_ack_and_approval_share_one_authenticated_poll() {
         ]})
     );
 
-    let batch = bot.poll(Some(6), 5).await.unwrap();
+    let batch = bot.poll_interactive(Some(6), 5, true).await.unwrap();
     let poll = calls.recv().unwrap();
     assert!(poll.request.starts_with("POST /bot1:fixture/getUpdates "));
     assert_eq!(
@@ -337,4 +337,54 @@ async fn overlapping_updates_cannot_choose_a_text_command_by_wire_order() {
     assert_eq!(batch.next_offset, Some(5));
     assert_eq!(batch.events.len(), 1);
     assert!(matches!(&batch.events[0], TelegramInteractiveEvent::Message(m) if m.event_id()=="4"));
+}
+
+#[tokio::test]
+async fn connected_poll_preserves_controls_before_checkpoint_and_rejects_collisions() {
+    let msg = json!({"chat":{"id":-10055},"from":{"id":81,"is_bot":false},
+        "message_id":99,"text":"/reasoning reset"});
+    let updates = json!([
+        {"update_id":40,"message":msg}, {"update_id":40,"callback_query":callback("low")},
+        {"update_id":41,"callback_query":callback("low")},{"update_id":41,"message":msg},
+        {"update_id":42,"callback_query":callback("high")},
+        {"update_id":43,"message_reaction":{"chat":{"id":-10055},"message_id":620,"date":1720010101,
+            "user":{"id":81,"is_bot":false},"old_reaction":[],
+            "new_reaction":[{"type":"emoji","emoji":"👍"}]}}
+    ]);
+    let replies = [
+        json!({"id":1,"is_bot":true}),
+        json!({"url":""}),
+        updates.clone(),
+        updates,
+    ];
+    let (url, calls) = server(
+        replies
+            .into_iter()
+            .map(|result| (200, "", json!({"ok":true,"result":result}).to_string()))
+            .collect(),
+    );
+    let mut bot = Telegram::new("1:fixture").unwrap();
+    bot.origin = url;
+    let catalog = crate::commands::CommandCatalog::new(&[]).unwrap();
+    let connected = bot
+        .connect(
+            &catalog,
+            crate::telegram::TelegramCommandScope::Chat(-10055),
+        )
+        .await
+        .unwrap();
+    let batch = connected.poll(Some(40), 0).await.unwrap();
+    assert!(
+        matches!(&batch.events[..], [TelegramInteractiveEvent::Choice(c),TelegramInteractiveEvent::Reaction(r)] if c.update_id()==42 && r.update_id()==43)
+    );
+    assert_eq!(batch.next_offset, Some(44));
+    let declined = bot.poll_messages(Some(40), 0).await.unwrap();
+    assert!(declined.messages.is_empty());
+    assert_eq!(declined.next_offset, Some(44));
+    let requests: Vec<_> = calls.iter().collect();
+    assert_eq!(
+        requests[2].body["allowed_updates"],
+        json!(["message", "callback_query", "message_reaction"])
+    );
+    assert_eq!(requests[3].body["allowed_updates"], json!(["message"]));
 }

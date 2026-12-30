@@ -8,7 +8,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .to_string();
     let mut offset = None;
     loop {
-        let batch = bot.poll(offset, 20).await?;
+        let batch = bot.poll_messages(offset, 20).await?;
         for message in &batch.messages {
             if message.sender_id() == owner
                 && message.conversation_id() == owner

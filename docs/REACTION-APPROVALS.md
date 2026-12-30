@@ -14,7 +14,7 @@ standard Telegram reactions: 👍 to approve, 👎 to deny.
 
 ## Bind the prompt and receive a decision
 
-Run one `Telegram::poll` loop and handle `batch.events` in order. Match
+Run one `ConnectedTelegram::poll` loop after `Telegram::connect` and handle `batch.events` in order. Match
 `TelegramInteractiveEvent::Message`, `Choice` and `Reaction` before saving
 `batch.next_offset`. The narrower `poll_with_approval_reactions` method
 omits button callbacks.
@@ -36,10 +36,11 @@ records after host restart if they are not persisted.
 
 ## For a host that already owns the Bot API poller
 
-Use `BotApi::poll_updates(offset, wait_seconds, true)` and inspect
-`update.reaction`. The boolean controls inline callbacks. The default
-host poll requests individual reactions. To explicitly exclude reactions,
-use `poll_updates_with_approval_reactions` with the last flag set to `false`.
+Use `BotApi::poll_native(offset, wait_seconds)` and inspect each
+`row.reaction` alongside `row.update`. This requests callbacks and individual
+reactions. Legacy `poll_raw` and `poll_updates` retain their original
+subscription. Use `poll_updates_with_approval_reactions` to choose the two
+subscriptions separately.
 Run only one poller per bot.
 
 The returned rows still contain the ordinary `BotUpdate` in provider order.

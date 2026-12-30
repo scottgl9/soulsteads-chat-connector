@@ -264,3 +264,44 @@ async fn guild_listener_delivers_native_events_without_feature_switches() {
     );
     peer.await.unwrap();
 }
+
+#[tokio::test]
+async fn message_only_guild_gateway_skips_commands_and_reactions() {
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("ws://{}", server.local_addr().unwrap());
+    let peer = tokio::spawn(async move {
+        let (mut socket, identify) = hello(&server).await;
+        assert_eq!(
+            identify["d"]["intents"].as_u64().unwrap() & super::super::GUILD_MESSAGE_REACTIONS,
+            0
+        );
+        send(&mut socket, ready()).await;
+        send(
+            &mut socket,
+            json!({"op":0,"s":2,"t":"INTERACTION_CREATE","d":{
+                "id":"123","application_id":"100","type":2,"token":"fixture",
+                "guild_id":"900","channel_id":"300","member":{"user":{"id":"200"}},
+                "data":{"id":"450","name":"ping","type":1}
+            }}),
+        )
+        .await;
+        send(
+            &mut socket,
+            json!({"op":0,"s":3,"t":"MESSAGE_REACTION_ADD","d":{
+                "guild_id":"900","channel_id":"300","message_id":"500","user_id":"200",
+                "member":{"user":{"id":"200"}},"emoji":{"name":"✅","id":null}
+            }}),
+        )
+        .await;
+        send(&mut socket, message(4, "540")).await;
+    });
+    let bot = Discord::new("fixture.bot.token", "100").unwrap();
+    let mut gateway = bot
+        .open_gateway(&endpoint, Scope::DirectAndGuildMessages, Default::default())
+        .await
+        .unwrap();
+    assert!(
+        matches!(gateway.next_event().await.unwrap(),super::super::GatewayEvent::Message(m) if m.event_id()=="540")
+    );
+    peer.await.unwrap();
+}

@@ -125,7 +125,7 @@ async fn registered_menu_command_still_requires_original_actor_and_topic() {
     assert_eq!(batch.next_offset, Some(105));
     assert_eq!(
         calls.recv().unwrap().body["allowed_updates"],
-        json!(["message", "callback_query", "message_reaction"])
+        json!(["message"])
     );
     let admitted: Vec<_> = batch
         .messages
@@ -186,12 +186,12 @@ async fn connect_merges_configured_commands_once_and_refuses_active_webhooks() {
     }];
     let catalog = CommandCatalog::new(&commands).unwrap();
     let scope = TelegramCommandScope::Chat(-42);
-    bot.connect(&catalog, scope).await.unwrap();
-    bot.connect(&catalog, scope).await.unwrap();
-    assert_eq!(
+    let _first = bot.connect(&catalog, scope).await.unwrap();
+    let _second = bot.connect(&catalog, scope).await.unwrap();
+    assert!(matches!(
         bot.connect(&catalog, scope).await,
         Err(Error::Configuration)
-    );
+    ));
     let requests: Vec<_> = calls.iter().collect();
     assert_eq!(requests.len(), 9);
     for i in [2, 6] {

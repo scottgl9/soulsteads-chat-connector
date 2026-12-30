@@ -22,6 +22,22 @@ impl TelegramCommandScope {
     }
 }
 
+/// A ready polling connection. Consume its single event stream before
+/// checkpointing. Never run another poller for the same bot.
+#[must_use = "poll this connection to receive messages, buttons and reactions"]
+pub struct ConnectedTelegram<'a>(&'a Telegram);
+
+impl ConnectedTelegram<'_> {
+    /// Receive all native interactions by default in delivery order.
+    pub async fn poll(
+        &self,
+        offset: Option<i64>,
+        wait_seconds: u8,
+    ) -> Result<super::TelegramInteractiveBatch, Error> {
+        self.0.poll_interactive(offset, wait_seconds, true).await
+    }
+}
+
 impl Telegram {
     /// Check polling readiness and publish the configured commands in one scope.
     /// Keep unrelated commands and skip writes when the menu is already current.
@@ -30,13 +46,13 @@ impl Telegram {
         &self,
         catalog: &CommandCatalog<'_>,
         scope: TelegramCommandScope,
-    ) -> Result<(), Error> {
+    ) -> Result<ConnectedTelegram<'_>, Error> {
         let scope = scope.encode()?;
         if self.check_readiness().await? != super::TelegramReadiness::PollingReady {
             return Err(Error::Configuration);
         }
         if catalog.entries().is_empty() {
-            return Ok(());
+            return Ok(ConnectedTelegram(self));
         }
         let current = http::json(
             self.client
@@ -60,7 +76,7 @@ impl Telegram {
         if &commands != existing {
             self.write_commands(scope, commands).await?;
         }
-        Ok(())
+        Ok(ConnectedTelegram(self))
     }
 
     /// Replace the menu for an explicit Telegram scope. Registration is a

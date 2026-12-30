@@ -278,7 +278,7 @@ impl Telegram {
             .await
     }
 
-    async fn poll_interactions(
+    pub(super) async fn poll_interactions(
         &self,
         offset: Option<i64>,
         wait_seconds: u8,

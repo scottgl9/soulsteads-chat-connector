@@ -28,7 +28,7 @@ pub use choices::{
     TelegramChoice, TelegramChoiceCallback, TelegramInteractiveBatch, TelegramInteractiveEvent,
     TelegramPendingMenu,
 };
-pub use commands::TelegramCommandScope;
+pub use commands::{ConnectedTelegram, TelegramCommandScope};
 pub use host_activity::{BotActivity, BotToolLine, BotToolPage};
 pub use host_inbound::{
     BotCallback, BotIdentity, BotInboundAttachment, BotInboundMessage, BotLegacyMessage,
@@ -224,7 +224,7 @@ impl<'a> BotApi<'a> {
         wait_seconds: u8,
         allow_callbacks: bool,
     ) -> Result<BotApiReply, BotApiError> {
-        self.poll_host_raw(offset, wait_seconds, allow_callbacks, true)
+        self.poll_host_raw(offset, wait_seconds, allow_callbacks, false)
             .await
             .map(|(reply, _)| reply)
     }
@@ -557,25 +557,12 @@ pub enum TelegramReadiness {
     ActiveWebhook,
 }
 
+#[derive(Debug)]
 pub struct Batch {
-    /// Message-only view for existing consumers. For all updates use `events`.
     pub messages: Vec<Message>,
-    /// Messages, inline callbacks and individual approval candidates in wire order.
-    /// Process this stream once before advancing the offset.
-    pub events: Vec<TelegramInteractiveEvent>,
     /// Persist this only after your app has safely handled this batch. When
     /// no events were returned, keep using the previous offset.
     pub next_offset: Option<i64>,
-}
-
-impl std::fmt::Debug for Batch {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Batch")
-            .field("messages", &self.messages)
-            .field("event_count", &self.events.len())
-            .field("next_offset", &self.next_offset)
-            .finish()
-    }
 }
 
 impl Telegram {
@@ -656,21 +643,32 @@ impl Telegram {
         Ok(response["result"].take())
     }
 
-    /// Use one poller for messages, buttons and individual reactions. Telegram
-    /// requires administrator access to deliver reactions in groups.
+    /// Legacy message-only polling. For an active native connection, use
+    /// [Telegram::connect] and poll the returned [ConnectedTelegram].
     pub async fn poll(&self, offset: Option<i64>, wait_seconds: u8) -> Result<Batch, Error> {
-        let batch = self.poll_interactive(offset, wait_seconds, true).await?;
+        self.poll_messages(offset, wait_seconds).await
+    }
+
+    /// Explicitly request only messages. This consumer declines any previously
+    /// queued native controls. Never run two pollers for the same bot.
+    pub async fn poll_messages(
+        &self,
+        offset: Option<i64>,
+        wait_seconds: u8,
+    ) -> Result<Batch, Error> {
+        let batch = self
+            .poll_interactions(offset, wait_seconds, false, false)
+            .await?;
         let messages = batch
             .events
-            .iter()
+            .into_iter()
             .filter_map(|event| match event {
-                TelegramInteractiveEvent::Message(message) => Some(message.clone()),
+                TelegramInteractiveEvent::Message(m) => Some(m),
                 _ => None,
             })
             .collect();
         Ok(Batch {
             messages,
-            events: batch.events,
             next_offset: batch.next_offset,
         })
     }

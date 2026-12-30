@@ -31,6 +31,8 @@ the bot access to the channels and threads it should use. This scope
 receives native commands, component clicks and approval reactions by default
 for guilds where the bot is installed. Check each guild and channel against
 your installation settings. Direct-message scope stays private by default.
+Use `connect_messages(scope)` for an explicitly message-only gateway.
+It skips control subscriptions even when resuming a guild connection.
 
 ## Use it in your app
 
@@ -96,7 +98,8 @@ an application restart.
    The returned command IDs follow catalog order. Each registration updates
    one name. A partial failure can leave earlier registrations in place.
 2. Read `Gateway::next_event`. For an already registered catalog, use
-   `connect_with_guild_commands` to limit interactions to one guild or
+   `connect_with_guild_commands` for one guild’s commands and buttons without
+   reactions, or
    `connect(Scope::DirectAndGuildMessages)` for all installed guilds.
 3. Check the exact registered command ID, guild, actor, and physical channel.
    Discord threads have their own channel IDs.
@@ -109,7 +112,7 @@ options. Buttons and static selects are supported separately as
 
 ### Guild approval reactions
 
-Guild connections request the Guild Message Reactions intent automatically.
+Default guild connections request the Guild Message Reactions intent automatically.
 Use `connect_with_guild_controls` to explicitly limit event types for a guild.
 `Gateway::next_message` skips interactions. The bot needs permission to send the
 prompt and add reactions in the target channel or thread.

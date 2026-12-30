@@ -114,7 +114,7 @@ mod unix {
                     .to_string();
                 let mut offset = None;
                 loop {
-                    let batch = bot.poll(offset, 20).await?;
+                    let batch = bot.poll_messages(offset, 20).await?;
                     if let Some(event) = batch.messages.iter().find(|event| {
                         event.sender_id() == owner
                             && event.conversation_id() == owner

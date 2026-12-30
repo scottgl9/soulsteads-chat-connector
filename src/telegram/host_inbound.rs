@@ -326,8 +326,6 @@ pub struct BotUpdate {
     pub wrapped_message: bool,
     /// Presence (even with invalid fields) takes the callback branch.
     pub callback: Option<BotCallback>,
-    /// Present only after the authenticated poll checks the entire response.
-    pub reaction: Option<BotApprovalReaction>,
 }
 
 impl BotUpdate {
@@ -341,7 +339,6 @@ impl BotUpdate {
                 .then(|| BotInboundMessage::decode(body)),
             wrapped_message: wrapped,
             callback: value.get("callback_query").map(BotCallback::decode),
-            reaction: None,
         }
     }
 }
@@ -390,23 +387,30 @@ impl BotApi<'_> {
         wait_seconds: u8,
         allow_callbacks: bool,
     ) -> Result<BotUpdateBatch, BotApiError> {
-        let batch = self
-            .poll_updates_with_approval_reactions(offset, wait_seconds, allow_callbacks, true)
-            .await?;
+        let BotApiReply {
+            result,
+            acknowledged,
+        } = self.poll_raw(offset, wait_seconds, allow_callbacks).await?;
         Ok(BotUpdateBatch {
-            acknowledged: batch.acknowledged,
-            updates: batch.updates.map(|rows| {
-                rows.into_iter()
-                    .map(|row| BotUpdate {
-                        reaction: row.reaction,
-                        ..row.update
-                    })
-                    .collect()
-            }),
+            acknowledged,
+            updates: result
+                .as_array()
+                .map(|updates| updates.iter().map(BotUpdate::decode).collect()),
         })
     }
 
-    /// Explicitly configure individual approval reactions in the *same* host-owned poll
+    /// The native host stream includes callbacks and approval candidates by
+    /// default. Keep using poll_updates for the legacy subscription.
+    pub async fn poll_native(
+        &self,
+        offset: Option<i64>,
+        wait_seconds: u8,
+    ) -> Result<BotUpdateBatchWithReactions, BotApiError> {
+        self.poll_updates_with_approval_reactions(offset, wait_seconds, true, true)
+            .await
+    }
+
+    /// Opt into individual approval reactions in the *same* host-owned poll
     /// as messages and callbacks. Never run this alongside another poller for
     /// the bot. Telegram requires chat administrator access and explicit
     /// subscription to deliver these updates; this method changes no roles.

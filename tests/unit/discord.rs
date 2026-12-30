@@ -592,6 +592,10 @@ async fn guild_command_gateway_to_one_private_acknowledgement() {
         let frame = socket.next().await.unwrap().unwrap();
         let identify: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
         assert_eq!(identify["op"], 2);
+        assert_eq!(
+            identify["d"]["intents"].as_u64().unwrap() & GUILD_MESSAGE_REACTIONS,
+            0
+        );
         let ready =
             json!({"op":0,"s":1,"t":"READY","d":{"user":{"id":"100"},"application":{"id":"100"}}});
         socket
