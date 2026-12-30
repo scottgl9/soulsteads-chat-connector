@@ -66,6 +66,20 @@ impl<'a> AccessPolicy<'a> {
         )
     }
 
+    // A legacy Mattermost slash form identifies the actor and channel, but
+    // cannot distinguish main chat from a thread. Only a single explicit
+    // grant covering every possible location is sufficient.
+    #[cfg(feature = "mattermost")]
+    pub(crate) fn allows_unlocated_mattermost_command(&self, channel: &str, actor: &str) -> bool {
+        self.rules.iter().any(|rule| {
+            rule.provider == Provider::Mattermost
+                && rule.conversation == channel
+                && rule.sender == SenderScope::Exact(actor)
+                && rule.context == ContextScope::MainAndThreads
+                && rule.interaction == Interaction::Command
+        })
+    }
+
     pub(crate) fn matches(
         &self,
         provider: Provider,

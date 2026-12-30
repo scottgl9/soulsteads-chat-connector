@@ -35,7 +35,7 @@ pub use reactions::{
 };
 use reqwest::{Url, header::HeaderValue};
 use serde_json::{Value, json};
-pub use slash::{MattermostSlashCommand, MattermostSlashInvocation};
+pub use slash::{MattermostSlashCommand, MattermostSlashDelivery, MattermostSlashInvocation};
 use std::time::Duration;
 use tokio::{sync::mpsc, task::JoinHandle};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;

@@ -43,11 +43,22 @@ enable autocomplete, and set the request method to POST. Point it at a host-owne
 HTTPS route. Keep the command token private; it is not the bot's API token.
 
 Use `MattermostSlashCommand::new` to bind the configured team, token, and
-catalog entry. At the route, cap reads at 16 KiB before calling `admit` with
-the Authorization and Content-Type headers and raw form body. Pass your usual
-`AccessPolicy` with explicit `Interaction::Command` rules. The adapter rejects
-callbacks without an explicit thread root field instead of treating them as
-main chat. Some older integrations may omit the field.
+catalog entry. Cap the request at 16 KiB. Call `admit_native` with the
+Authorization and Content-Type headers, raw form body and an `AccessPolicy`
+with explicit `Interaction::Command` rules.
+
+- `MattermostSlashDelivery::Scoped` carries the exact destination. On Team
+  Edition 12.2.1 the channel callback included an empty `root_id` and the
+  thread callback included the root post ID.
+- `MattermostSlashDelivery::Ephemeral` has no reply destination. Version
+  10.11.27 omitted `root_id` for both callbacks. Only an existing
+  `MainAndThreads` command grant for the exact actor and channel permits
+  this case. Use it for context-independent commands and return
+  `host_slash_text` on the original request. Never infer main chat.
+
+Keep using `admit` for operations requiring an exact destination. It rejects
+a missing root even with a broad grant. Preserve narrow grants and use a
+server that sends the root when thread-specific behavior is required.
 
 Only dispatch the admitted invocation. Mattermost renders the JSON reply in its
 own client; use an ephemeral response for a private settings change or feedback.
