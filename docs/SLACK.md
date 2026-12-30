@@ -150,6 +150,11 @@ After posting a menu:
 
 ## Approval reactions
 
+On a verified host socket, read `delivery.approval_reaction()`. Match its
+channel and timestamp to your pending prompt, then call `authorize` with
+the corresponding Slack installation and current policy. Removals, unknown
+emoji and events from other workspaces cannot supply a decision.
+
 Enable the bot's `reaction_added` event and grant `reactions:read`,
 `reactions:write`, and `chat:write`. Call `Slack::post_approval_reactions`
 on an admitted message to offer ✅ / ❌ in its channel or exact existing

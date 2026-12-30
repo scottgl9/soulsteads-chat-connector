@@ -80,6 +80,7 @@ pub struct SlackHostDelivery {
     slash: Option<SlackHostSlash>,
     thread_command: Option<SlackThreadCommand>,
     interaction: Option<(Value, SlackIdentity)>,
+    reaction: Option<super::SlackSocketReaction>,
     verified_app: bool,
     external_channel: bool,
 }
@@ -184,6 +185,11 @@ impl SlackHostDelivery {
     }
     pub fn is_externally_shared(&self) -> bool {
         self.external_channel
+    }
+    /// Match against the exact pending prompt and current policy with
+    /// `SlackSocketReaction::authorize` before claiming the decision.
+    pub fn approval_reaction(&self) -> Option<&super::SlackSocketReaction> {
+        self.reaction.as_ref()
     }
     pub fn slash(&self) -> Option<&SlackHostSlash> {
         self.slash.as_ref()
@@ -421,6 +427,13 @@ impl SlackHostSocket {
                 .as_ref()
                 .and_then(|_| SlackTextFiles::from_event(&body["event"]["files"], &self.identity));
             let verified_app = self.greeted && self.identity.app_id().is_some();
+            let reaction = self
+                .identity
+                .app_id()
+                .filter(|_| verified_app && envelope["type"] == "events_api")
+                .and_then(|app| {
+                    super::SlackSocketReaction::parse(self.identity.workspace_id(), app, body)
+                });
             let slash = verified_app
                 .then(|| parse_slash(&self.identity, &envelope))
                 .flatten();
@@ -447,6 +460,7 @@ impl SlackHostSocket {
                 slash,
                 thread_command,
                 interaction,
+                reaction,
                 verified_app,
                 external_channel: body["is_ext_shared_channel"] == true,
             })));

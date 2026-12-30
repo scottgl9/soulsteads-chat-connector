@@ -133,11 +133,11 @@ pub struct SlackSocketReaction {
 }
 
 impl SlackSocketReaction {
-    pub(super) fn parse(slack: &Slack, body: &Value) -> Option<Self> {
+    pub(super) fn parse(workspace: &str, app: &str, body: &Value) -> Option<Self> {
         let event = &body["event"];
         if body["type"] != "event_callback"
-            || body["team_id"] != slack.workspace
-            || body["api_app_id"] != slack.app
+            || body["team_id"] != workspace
+            || body["api_app_id"] != app
             || event["type"] != "reaction_added"
             || event["item"]["type"] != "message"
             || !matches!(event["reaction"].as_str(), Some("white_check_mark" | "x"))
@@ -150,7 +150,7 @@ impl SlackSocketReaction {
         let event_id = required_id(&body["event_id"]).ok()?;
         Some(Self {
             data: json!({
-                "type":"event_callback","api_app_id":slack.app,"team_id":slack.workspace,"event_id":event_id,
+                "type":"event_callback","api_app_id":app,"team_id":workspace,"event_id":event_id,
                 "event":{"type":"reaction_added","reaction":event["reaction"],"user":actor,
                     "item":{"type":"message","channel":channel,"ts":post}}
             }),

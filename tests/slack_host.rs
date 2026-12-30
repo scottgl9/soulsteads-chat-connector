@@ -203,6 +203,13 @@ async fn verified_socket_binds_app_and_acks_only_after_host_acceptance() {
                 }
                 wire.send(text(callback)).await.unwrap();
             }
+            for (team,kind) in [("TOTHER","reaction_added"),("TTEAM","reaction_removed"),("TTEAM","reaction_added")] {
+                wire.send(text(json!({"type":"events_api","envelope_id":"reaction","payload":{
+                    "type":"event_callback","api_app_id":"AAPP","team_id":team,"event_id":"E123",
+                    "event":{"type":kind,"user":"UOWNER","reaction":"white_check_mark",
+                        "item":{"type":"message","channel":"CROOM","ts":"43.000001"}}
+                }}))).await.unwrap();
+            }
             wire.close(None).await.unwrap();
             let mut second = accept_async(ws.accept().await.unwrap().0).await.unwrap();
             second
@@ -266,6 +273,13 @@ async fn verified_socket_binds_app_and_acks_only_after_host_acceptance() {
                 assert_eq!(choice.handle, "handle:fixture");
                 assert_eq!(choice.installation, "TTEAM:AAPP:UBOT");
             }
+        }
+        for expected in [None,None,Some(("CROOM","43.000001"))] {
+            let SlackHostFrame::Delivery(delivery) = socket.next().await.unwrap() else {
+                panic!("missing reaction delivery")
+            };
+            assert!(delivery.message().is_none());
+            assert_eq!(delivery.approval_reaction().map(|r|(r.channel_id(),r.message_timestamp())),expected);
         }
         assert!(matches!(
             socket.next().await.unwrap(),
