@@ -30,10 +30,10 @@ def stop(process):
         process.wait()
 
 
-def start(stack, port, *command):
+def start(stack, port, *command, cwd=HERE):
     if available(port):
         raise RuntimeError(f"Loopback port {port} is already occupied")
-    process = sp.Popen(command, cwd=HERE, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+    process = sp.Popen(command, cwd=cwd, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
     stack.callback(stop, process)
     for _ in range(150):
         if process.poll() is not None:

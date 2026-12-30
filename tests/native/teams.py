@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess as sp
+import tempfile
 
 from playwright.sync_api import sync_playwright
 
@@ -21,7 +22,7 @@ def main():
         fixture = start(stack, 13979, binary, "--ignored", "--exact", "personal_chat_cards")
         start(stack, 56151, "node", BIN / ".bin/agentsplayground", "start", "-e",
               "http://127.0.0.1:13979/api/messages", "-c", "msteams", "-p", "56151",
-              "--disable-telemetry")
+              "--disable-telemetry", cwd=stack.enter_context(tempfile.TemporaryDirectory()))
         pw = stack.enter_context(sync_playwright())
         chrome = os.environ.get("CHROME_BIN") or shutil.which("google-chrome") or shutil.which("chromium")
         browser = pw.chromium.launch(headless=True, executable_path=chrome)
