@@ -11,11 +11,12 @@ use soulsteads_chat_connector::{
     Message, Reply,
     slack::{Ingress, Slack},
 };
-use std::{
-    collections::{HashSet, VecDeque},
-    sync::{Arc, Mutex},
-};
+use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc;
+
+#[path = "support/seen.rs"]
+mod seen;
+use seen::Seen;
 
 #[derive(Clone)]
 struct App {
@@ -24,24 +25,6 @@ struct App {
     channel_id: String,
     queue: mpsc::Sender<Message>,
     seen: Arc<Mutex<Seen>>,
-}
-
-#[derive(Default)]
-struct Seen {
-    ids: HashSet<String>,
-    order: VecDeque<String>,
-}
-
-impl Seen {
-    fn remember(&mut self, id: String) {
-        self.ids.insert(id.clone());
-        self.order.push_back(id);
-        if self.order.len() > 1024
-            && let Some(oldest) = self.order.pop_front()
-        {
-            self.ids.remove(&oldest);
-        }
-    }
 }
 
 fn router(state: App) -> Router {
@@ -68,7 +51,7 @@ async fn event(State(state): State<App>, headers: HeaderMap, body: Bytes) -> Res
         {
             let mut seen = state.seen.lock().unwrap();
             let id = message.event_id().to_owned();
-            if seen.ids.contains(&id) {
+            if seen.contains(&id) {
                 return StatusCode::OK.into_response();
             }
             if state.queue.try_send(message).is_err() {

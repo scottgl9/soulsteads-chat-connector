@@ -99,9 +99,8 @@ and makes no provider calls.
 
 ## Release operator handoff
 
-A PR qualifies the same four targets as one exact-main manual dispatch. PR
-outputs are review evidence. After merging, supply the full current main
-SHA as `expected_sha` in the Native SDK release workflow. Select the
+After merging, dispatch [Native SDK release](../.github/workflows/release.yml)
+on `main` with the full reviewed commit ID as `expected_sha`. Select the
 successful exact-main manual run and download its verified aggregate. Check
 the run attempt and source SHA, then run `shasum -a 256 -c SHA256SUMS` against
 the four native archives, two Debian packages and source crate. Do not mix
