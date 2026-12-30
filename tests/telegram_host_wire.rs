@@ -4,6 +4,7 @@ use axum::{Json, Router, extract::Path, routing::post};
 use serde_json::{Value, json};
 use soulsteads_chat_connector::telegram::{
     BotApi, BotCommand, BotMenu, BotPrivateMenuOutcome, BotPrivateMenuScope, BotUpdate,
+    TelegramApprovalDecision,
 };
 
 #[tokio::test]
@@ -75,6 +76,249 @@ async fn typed_poll_retains_batch_order_sparse_coordinates_and_callback_fields()
     let batch = bot.poll_updates(None, 0, false).await.unwrap();
     assert!(batch.acknowledged && batch.updates.is_none());
     peer.abort();
+}
+
+fn host_reaction(id: i64, old: Value, new: Value) -> Value {
+    json!({"update_id":id,"message_reaction":{
+        "chat":{"id":-20,"type":"supergroup"},"message_id":41,
+        "user":{"id":3,"is_bot":false},"date":1712345678,
+        "old_reaction":old,"new_reaction":new
+    }})
+}
+
+#[tokio::test]
+async fn host_approval_reactions_share_the_existing_poll_and_preserve_provider_rows() {
+    let up = json!([{"type":"emoji","emoji":"👍"}]);
+    let down = json!([{"type":"emoji","emoji":"👎"}]);
+    let thumbs_up = up.clone();
+    let reaction = move |id| host_reaction(id, json!([]), thumbs_up.clone());
+    let mut anonymous = reaction(13);
+    anonymous["message_reaction"]["actor_chat"] = json!({"id":-20});
+    let mut bot = reaction(14);
+    bot["message_reaction"]["user"]["is_bot"] = json!(true);
+    let mut conflicting = reaction(17);
+    conflicting["callback_query"] = Value::Null;
+    let mut count = reaction(18);
+    count["message_reaction_count"] = json!({"chat":{"id":-20},"message_id":41});
+    let mut private_mismatch = reaction(19);
+    private_mismatch["message_reaction"]["chat"] = json!({"id":4,"type":"private"});
+    let mut invalid_date = reaction(20);
+    invalid_date["message_reaction"]["date"] = json!(0);
+    let rows = json!([
+        reaction(9),
+        {"update_id":7,"message":{"message_id":3,"chat":{"id":-20,"type":"supergroup"},"from":{"id":3,"is_bot":false},"text":"fixture"}},
+        {"update_id":8,"callback_query":{"id":"fixture-click","from":{"id":3,"is_bot":false},"data":"opaque"}},
+        host_reaction(10,json!([]),down.clone()),
+        reaction(11),reaction(11),
+        {"update_id":12,"message_reaction_count":{"chat":{"id":-20},"message_id":41}},
+        anonymous,bot,host_reaction(15,up.clone(),json!([])),
+        host_reaction(16,up.clone(),down.clone()),conflicting,count,private_mismatch,invalid_date,
+        reaction(5),{"update_id":"21"},host_reaction(22,json!([]),json!([{"type":"emoji","emoji":"👍"},{"type":"emoji","emoji":"👎"}])),
+        {"update_id":23,"callback_query":{"id":"fixture-model","from":{"id":3,"is_bot":false},"data":"sm:fixture:1"}},
+        {"update_id":24,"callback_query":{"id":"fixture-approve","from":{"id":3,"is_bot":false},"data":"ap:a:00000000-0000-4000-8000-000000000001"}},
+        {"update_id":25,"callback_query":{"id":"fixture-generic","from":{"id":3,"is_bot":false},"data":"sc1:fixture"}}
+    ]);
+    let (base, peer) = fixture(move |method, body| {
+        assert_eq!(method,"getUpdates");
+        match body["offset"].as_i64() {
+            Some(6) => {
+                assert_eq!(body,json!({"timeout":30,"offset":6,"allowed_updates":["message","callback_query","message_reaction"]}));
+                json!({"ok":true,"result":rows.clone()})
+            }
+            Some(30) => {
+                assert_eq!(body["allowed_updates"],json!(["message","callback_query"]));
+                json!({"ok":true,"result":[reaction(31)]})
+            }
+            Some(40) => {
+                assert_eq!(body["allowed_updates"],json!(["message","message_reaction"]));
+                json!({"result":[reaction(41)]})
+            }
+            Some(60) => {
+                assert_eq!(body["allowed_updates"], json!(["message", "message_reaction"]));
+                json!({"ok":true,"error_code":429,"result":[reaction(61)]})
+            }
+            Some(50) => {
+                assert_eq!(body["allowed_updates"],json!(["message","message_reaction"]));
+                json!({"ok":true,"result":{}})
+            }
+            _ => panic!("unexpected synthetic offset"),
+        }
+    }).await;
+    let bot = BotApi::new(&base, "fixture");
+    let batch = bot
+        .poll_updates_with_approval_reactions(Some(6), 30, true, true)
+        .await
+        .unwrap();
+    assert!(batch.acknowledged);
+    let updates = batch.updates.unwrap();
+    assert_eq!(
+        updates.iter().map(|row| row.update.id).collect::<Vec<_>>(),
+        [
+            Some(9),
+            Some(7),
+            Some(8),
+            Some(10),
+            Some(11),
+            Some(11),
+            Some(12),
+            Some(13),
+            Some(14),
+            Some(15),
+            Some(16),
+            Some(17),
+            Some(18),
+            Some(19),
+            Some(20),
+            Some(5),
+            None,
+            Some(22),
+            Some(23),
+            Some(24),
+            Some(25)
+        ]
+    );
+    assert!(updates[1].update.message.is_some());
+    assert_eq!(
+        updates
+            .iter()
+            .skip(18)
+            .map(|row| row.update.callback.as_ref().unwrap().data.as_deref())
+            .collect::<Vec<_>>(),
+        [
+            Some("sm:fixture:1"),
+            Some("ap:a:00000000-0000-4000-8000-000000000001"),
+            Some("sc1:fixture")
+        ]
+    );
+    assert_eq!(
+        updates[2].update.callback.as_ref().unwrap().data.as_deref(),
+        Some("opaque")
+    );
+    assert!(
+        updates[11].update.callback.is_some(),
+        "null callback still preserves branch presence"
+    );
+    let approved = updates[0].reaction.as_ref().unwrap();
+    assert_eq!(approved.source(), (-20, 41));
+    assert_eq!(approved.actor_id(), 3);
+    assert_eq!(approved.update_id(), 9);
+    assert_eq!(approved.occurred_at_unix(), 1712345678);
+    assert!(approved.is_group());
+    assert_eq!(approved.decision(), TelegramApprovalDecision::Approve);
+    assert_eq!(
+        updates[3].reaction.as_ref().unwrap().decision(),
+        TelegramApprovalDecision::Deny
+    );
+    assert!(
+        updates
+            .iter()
+            .enumerate()
+            .all(|(i, row)| matches!(i, 0 | 3) || row.reaction.is_none())
+    );
+    let off = bot
+        .poll_updates_with_approval_reactions(Some(30), 30, true, false)
+        .await
+        .unwrap();
+    assert!(off.acknowledged);
+    assert!(off.updates.unwrap()[0].reaction.is_none());
+    let unack = bot
+        .poll_updates_with_approval_reactions(Some(40), 30, false, true)
+        .await
+        .unwrap();
+    assert!(!unack.acknowledged);
+    let unack = unack.updates.unwrap();
+    assert_eq!(unack[0].update.id, Some(41));
+    assert!(unack[0].reaction.is_none());
+    let nonarray = bot
+        .poll_updates_with_approval_reactions(Some(50), 30, false, true)
+        .await
+        .unwrap();
+    assert!(nonarray.acknowledged && nonarray.updates.is_none());
+    let contradictory = bot
+        .poll_updates_with_approval_reactions(Some(60), 30, false, true)
+        .await
+        .unwrap();
+    assert!(
+        contradictory.acknowledged,
+        "legacy acknowledgement remains unchanged"
+    );
+    let contradictory = contradictory.updates.unwrap();
+    assert_eq!(contradictory[0].update.id, Some(61));
+    assert!(contradictory[0].reaction.is_none());
+
+    peer.abort();
+}
+
+#[tokio::test]
+async fn host_poll_only_types_single_event_reaction_updates() {
+    let reaction = |id| host_reaction(id, json!([]), json!([{"type":"emoji","emoji":"👍"}]));
+    let mut edited = reaction(52);
+    edited["edited_message"] = json!({"message_id":41,"chat":{"id":-20,"type":"supergroup"}});
+    let mut unknown = reaction(51);
+    unknown["future_update"] = Value::Null;
+    let mut callback = reaction(53);
+    callback["callback_query"] = json!({"id":"fixture-click","data":"opaque"});
+    let rows = json!([reaction(50), edited, unknown, callback]);
+    let (base, peer) = fixture(move |method, _| {
+        assert_eq!(method, "getUpdates");
+        json!({"ok":true,"result":rows.clone()})
+    })
+    .await;
+    let batch = BotApi::new(&base, "fixture")
+        .poll_updates_with_approval_reactions(Some(50), 0, true, true)
+        .await
+        .unwrap();
+    peer.abort();
+
+    assert!(batch.acknowledged);
+    let updates = batch.updates.unwrap();
+    assert_eq!(
+        updates.iter().map(|row| row.update.id).collect::<Vec<_>>(),
+        [Some(50), Some(52), Some(51), Some(53)]
+    );
+    assert_eq!(updates[0].reaction.as_ref().unwrap().update_id(), 50);
+    for row in &updates[1..] {
+        assert!(row.reaction.is_none(), "mixed update {:?}", row.update.id);
+    }
+    let callback = updates[3].update.callback.as_ref().unwrap();
+    assert_eq!(callback.id.as_deref(), Some("fixture-click"));
+    assert_eq!(callback.data.as_deref(), Some("opaque"));
+}
+
+#[tokio::test]
+async fn host_poll_requires_well_formed_reaction_entries() {
+    let up = json!({"type":"emoji","emoji":"👍"});
+    let retained = |id, item: Value| host_reaction(id, json!([item]), json!([item, up]));
+    let rows = json!([
+        retained(60, json!({"type":"emoji","emoji":"❤"})),
+        retained(61, json!({"type":"custom_emoji","custom_emoji_id":"123"})),
+        retained(62, json!({"type":"paid"})),
+        retained(63, Value::Null),
+        retained(64, json!({"type":"custom_emoji"})),
+        host_reaction(
+            65,
+            json!([]),
+            json!([{"type":"emoji","emoji":"👍","custom_emoji_id":"123"}])
+        ),
+    ]);
+    let (base, peer) = fixture(move |method, _| {
+        assert_eq!(method, "getUpdates");
+        json!({"ok":true,"result":rows.clone()})
+    })
+    .await;
+    let batch = BotApi::new(&base, "fixture")
+        .poll_updates_with_approval_reactions(Some(60), 0, false, true)
+        .await
+        .unwrap();
+    peer.abort();
+
+    assert!(batch.acknowledged);
+    let updates = batch.updates.unwrap();
+    assert_eq!(updates.len(), 6);
+    for (row, id) in updates.iter().zip(60..66) {
+        assert_eq!(row.update.id, Some(id));
+        assert_eq!(row.reaction.is_some(), id < 63, "reaction shape for {id}");
+    }
 }
 
 #[tokio::test]

@@ -91,6 +91,81 @@ impl TelegramApprovalReaction {
     }
 }
 
+/// An individual, unambiguous approval reaction received by a host-owned Bot
+/// API poll. These are provider facts, not an authorization decision. Hosts
+/// must bind them to a confirmed pending prompt and consume it exactly once.
+#[derive(Debug)]
+pub struct BotApprovalReaction {
+    chat: i64,
+    message: i64,
+    actor: i64,
+    update_id: i64,
+    occurred_at_unix: i64,
+    group: bool,
+    decision: TelegramApprovalDecision,
+}
+
+impl BotApprovalReaction {
+    pub fn source(&self) -> (i64, i64) {
+        (self.chat, self.message)
+    }
+    pub fn actor_id(&self) -> i64 {
+        self.actor
+    }
+    pub fn update_id(&self) -> i64 {
+        self.update_id
+    }
+    pub fn occurred_at_unix(&self) -> i64 {
+        self.occurred_at_unix
+    }
+    pub fn is_group(&self) -> bool {
+        self.group
+    }
+    pub fn decision(&self) -> TelegramApprovalDecision {
+        self.decision
+    }
+}
+
+pub(super) fn parse_host_reaction(update_id: i64, value: &Value) -> Option<BotApprovalReaction> {
+    let reaction = parse_reaction(update_id, value)?;
+    // The shared parser bounds the arrays and compares their contents. On the
+    // host wire, also require a known shape for every retained or added entry.
+    if !["old_reaction", "new_reaction"].into_iter().all(|key| {
+        value[key]
+            .as_array()
+            .is_some_and(|entries| entries.iter().all(is_well_formed_host_reaction_type))
+    }) {
+        return None;
+    }
+    let group = match value["chat"]["type"].as_str()? {
+        "group" | "supergroup" if reaction.chat < 0 => true,
+        "private" if reaction.chat == reaction.actor => false,
+        _ => return None,
+    };
+    Some(BotApprovalReaction {
+        chat: reaction.chat,
+        message: reaction.message,
+        actor: reaction.actor,
+        update_id: reaction.update_id,
+        occurred_at_unix: reaction.occurred_at_unix,
+        group,
+        decision: reaction.decision,
+    })
+}
+
+fn is_well_formed_host_reaction_type(value: &Value) -> bool {
+    let Some(fields) = value.as_object() else {
+        return false;
+    };
+    let payload = match value["type"].as_str() {
+        Some("emoji") => "emoji",
+        Some("custom_emoji") => "custom_emoji_id",
+        Some("paid") => return fields.len() == 1,
+        _ => return false,
+    };
+    fields.len() == 2 && value[payload].as_str().is_some_and(|text| !text.is_empty())
+}
+
 /// A provider-issued approval prompt bound to the original actor and topic.
 /// The host must retain the pending action, check expiry, and atomically
 /// consume it exactly once before applying any admitted decision.
