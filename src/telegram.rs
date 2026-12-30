@@ -659,6 +659,9 @@ impl Telegram {
                 .as_i64()
                 .filter(|id| *id >= 0)
                 .ok_or(Error::Payload)?;
+            if offset.is_some_and(|offset| update_id < offset) {
+                continue;
+            }
             let next = update_id.checked_add(1).ok_or(Error::Payload)?;
             batch.next_offset = Some(
                 batch
