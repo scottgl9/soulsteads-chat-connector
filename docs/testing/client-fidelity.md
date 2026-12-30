@@ -44,3 +44,48 @@ Keep the account-free suite as the PR gate. Reserve hosted Slack, Discord,
 Telegram, and WhatsApp smoke runs for explicitly designated test chats and
 test bots. Contexts should be disposable, synthetic input only, and tokens
 must stay out of screenshots, recordings, and logs.
+
+## Run the native chat checks
+
+Use a disposable Linux x86-64 machine with stable Rust, Python 3.11 or newer
+and free local ports. Run the following commands from the repository root.
+The tests create synthetic accounts. No provider credentials are needed.
+
+With Node.js 24 installed, run the four simulator tests.
+
+```sh
+npm ci --prefix tests/native --ignore-scripts --no-audit --no-fund
+python3 -B tests/native/run.py simulators
+```
+
+Expect four passing tests. The suite uses Slack Mock, telegram-bot-test-server,
+wamock and a local Discord REST and Gateway simulator. Slack Mock delivers a
+signed dropdown selection built from the stored Block Kit message. The
+Discord simulator checks the original message reference, reaction intents,
+command registration and interaction acknowledgments. These tests exercise
+wire behavior. They do not check hosted client rendering.
+
+In checkouts with the Teams adapter, install Chrome or Chromium and use a
+Python virtual environment for the browser driver. Run these commands after
+installing the simulator dependencies above.
+
+```sh
+python3 -m pip install playwright==1.62.0
+python3 -B tests/native/teams.py
+```
+
+Expect group and channel mentions, a personal chat reply, a choice and a denial in Microsoft 365 Agents
+Playground. The loopback transport uses synthetic activities. Installed app
+menus and Bot Framework authentication require a test tenant.
+
+With Docker and OpenSSL installed, run the three real-server tests.
+
+```sh
+python3 -B tests/native/run.py servers
+```
+
+Expect one Synapse test and two Mattermost tests. They check main and thread
+replies, selections and reaction approvals. Mattermost also calls a local
+HTTPS endpoint for buttons, dropdowns and slash commands. The runner starts
+the pinned servers on an isolated network and removes the containers and
+temporary account data on exit. These checks use the server APIs.

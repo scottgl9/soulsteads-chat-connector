@@ -594,3 +594,6 @@ async fn native_list_bounds_and_signed_row_selection_are_distinct_from_buttons()
     );
     assert!(requests.try_recv().is_err());
 }
+
+#[path = "../native/whatsapp.rs"]
+mod native;

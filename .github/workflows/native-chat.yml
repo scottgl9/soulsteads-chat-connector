@@ -1,0 +1,56 @@
+name: Native chat checks
+on:
+  pull_request:
+    paths:
+      - 'Cargo.*'
+      - 'src/**'
+      - 'tests/**'
+      - '.github/workflows/native-chat.yml'
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-chat-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [simulators, servers]
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_BUILD_JOBS: "2"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: native-${{ matrix.suite }}
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: matrix.suite == 'simulators'
+        with:
+          node-version: 24
+      - name: Check Telegram without Slack Socket Mode
+        if: matrix.suite == 'simulators'
+        run: cargo test --locked --no-default-features --features telegram
+      - name: Install simulator dependencies
+        if: matrix.suite == 'simulators'
+        run: npm ci --prefix tests/native --ignore-scripts --no-audit --no-fund
+      - run: python3 -B tests/native/run.py ${{ matrix.suite }}
+      - name: Drive Teams cards in Microsoft 365 Agents Playground
+        if: matrix.suite == 'simulators' && hashFiles('src/teams.rs') != ''
+        run: |
+          python3 -m venv "$RUNNER_TEMP/playground"
+          "$RUNNER_TEMP/playground/bin/pip" install playwright==1.62.0
+          "$RUNNER_TEMP/playground/bin/python" -B tests/native/teams.py
