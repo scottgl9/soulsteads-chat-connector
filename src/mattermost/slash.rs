@@ -29,6 +29,21 @@ pub struct MattermostSlashInvocation<'a> {
     pub arguments: String,
 }
 
+/// Legacy servers can omit the root for both channel and thread commands.
+/// Only the scoped variant carries a destination for a follow-up post.
+#[derive(Debug, PartialEq, Eq)]
+pub enum MattermostSlashDelivery<'a> {
+    Scoped(MattermostSlashInvocation<'a>),
+    /// Respond on the original HTTP request with `host_slash_text` only.
+    /// Never use this variant for actions requiring an exact thread.
+    Ephemeral {
+        command: CommandSpec<'a>,
+        sender_id: String,
+        channel_id: String,
+        arguments: String,
+    },
+}
+
 impl<'a> MattermostSlashCommand<'a> {
     /// Bind the registered trigger (without the slash) to a catalog entry,
     /// and to the Mattermost team and integration token issued by the server.
@@ -62,6 +77,33 @@ impl<'a> MattermostSlashCommand<'a> {
         body: &[u8],
         policy: &AccessPolicy<'_>,
     ) -> Result<MattermostSlashInvocation<'a>, Error> {
+        match self.verify(authorization, content_type, body, policy, false)? {
+            MattermostSlashDelivery::Scoped(invocation) => Ok(invocation),
+            MattermostSlashDelivery::Ephemeral { .. } => Err(Error::Payload),
+        }
+    }
+
+    /// Admit a native command for an immediate response, including on
+    /// servers that omit the root. An absent root requires an explicit
+    /// MainAndThreads command grant for this user and channel.
+    pub fn admit_native(
+        &self,
+        authorization: &str,
+        content_type: &str,
+        body: &[u8],
+        policy: &AccessPolicy<'_>,
+    ) -> Result<MattermostSlashDelivery<'a>, Error> {
+        self.verify(authorization, content_type, body, policy, true)
+    }
+
+    fn verify(
+        &self,
+        authorization: &str,
+        content_type: &str,
+        body: &[u8],
+        policy: &AccessPolicy<'_>,
+        allow_ephemeral: bool,
+    ) -> Result<MattermostSlashDelivery<'a>, Error> {
         if !authorization
             .split_once(' ')
             .is_some_and(|(scheme, token)| {
@@ -101,16 +143,32 @@ impl<'a> MattermostSlashCommand<'a> {
         }
         let sender_id = take("user_id")?;
         let channel_id = take("channel_id")?;
-        let root = take("root_id")?;
         let arguments = take("text")?;
+        let root = fields.remove("root_id");
         if !super::valid_id(&sender_id)
             || !super::valid_id(&channel_id)
-            || (!root.is_empty() && !super::valid_id(&root))
+            || root
+                .as_deref()
+                .is_some_and(|id| !id.is_empty() && !super::valid_id(id))
             || arguments.len() > 4096
             || arguments.chars().any(|c| c.is_control() && c != '\t')
         {
             return Err(Error::Payload);
         }
+        let Some(root) = root else {
+            if !allow_ephemeral {
+                return Err(Error::Payload);
+            }
+            if !policy.allows_unlocated_mattermost_command(&channel_id, &sender_id) {
+                return Err(Error::WrongDestination);
+            }
+            return Ok(MattermostSlashDelivery::Ephemeral {
+                command: self.command,
+                sender_id,
+                channel_id,
+                arguments,
+            });
+        };
         let thread_id = (!root.is_empty()).then_some(root);
         let context = thread_id
             .as_deref()
@@ -124,13 +182,13 @@ impl<'a> MattermostSlashCommand<'a> {
         ) {
             return Err(Error::WrongDestination);
         }
-        Ok(MattermostSlashInvocation {
+        Ok(MattermostSlashDelivery::Scoped(MattermostSlashInvocation {
             command: self.command,
             sender_id,
             channel_id,
             thread_id,
             arguments,
-        })
+        }))
     }
 }
 
@@ -216,6 +274,38 @@ mod tests {
         );
         assert_eq!(
             admit(&body.replace(&format!("&root_id={THREAD}"), "")),
+            Err(Error::Payload)
+        );
+        let old = body.replace(&format!("&root_id={THREAD}"), "");
+        let all = [AccessRule {
+            context: ContextScope::MainAndThreads,
+            ..rule
+        }];
+        let broad = AccessPolicy::new(&all);
+        for narrow in [&main, &policy, &AccessPolicy::default()] {
+            assert_eq!(
+                hook.admit_native(&auth, MIME, old.as_bytes(), narrow),
+                Err(Error::WrongDestination)
+            );
+        }
+        assert!(
+            matches!(hook.admit_native(&auth, MIME, old.as_bytes(), &broad),
+            Ok(MattermostSlashDelivery::Ephemeral { arguments, .. }) if arguments == "high effort")
+        );
+        assert!(
+            matches!(hook.admit_native(&auth, MIME, body.as_bytes(), &broad),
+            Ok(MattermostSlashDelivery::Scoped(i)) if i.thread_id.as_deref() == Some(THREAD))
+        );
+        assert_eq!(
+            hook.admit(&auth, MIME, old.as_bytes(), &broad),
+            Err(Error::Payload)
+        );
+        assert_eq!(
+            hook.admit_native(&auth, MIME, old.replace(ACTOR, TEAM).as_bytes(), &broad),
+            Err(Error::WrongDestination)
+        );
+        assert_eq!(
+            hook.admit_native(&auth, MIME, format!("{old}&root_id=bad").as_bytes(), &broad),
             Err(Error::Payload)
         );
         assert_eq!(
