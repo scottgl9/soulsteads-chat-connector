@@ -9,10 +9,14 @@ use axum::{
 };
 use soulsteads_chat_connector::{Error, Message, Reply, whatsapp::WhatsApp};
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::HashMap,
     sync::{Arc, Mutex},
 };
 use tokio::sync::mpsc;
+
+#[path = "support/seen.rs"]
+mod seen;
+use seen::Seen;
 
 #[derive(Clone)]
 struct App {
@@ -20,24 +24,6 @@ struct App {
     allowed_sender: String,
     queue: mpsc::Sender<Vec<Message>>,
     seen: Arc<Mutex<Seen>>,
-}
-
-#[derive(Default)]
-struct Seen {
-    ids: HashSet<String>,
-    order: VecDeque<String>,
-}
-
-impl Seen {
-    fn remember(&mut self, id: String) {
-        self.ids.insert(id.clone());
-        self.order.push_back(id);
-        if self.order.len() > 1024
-            && let Some(oldest) = self.order.pop_front()
-        {
-            self.ids.remove(&oldest);
-        }
-    }
 }
 
 fn router(state: App) -> Router {
@@ -82,7 +68,7 @@ async fn delivery(State(state): State<App>, headers: HeaderMap, body: Bytes) -> 
         .filter(|message| {
             message.sender_id() == state.allowed_sender
                 && message.text() == "ping"
-                && !seen.ids.contains(message.event_id())
+                && !seen.contains(message.event_id())
         })
         .collect();
     if admitted.is_empty() {

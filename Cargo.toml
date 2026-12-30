@@ -18,6 +18,7 @@ include = [
     "/examples/mattermost.rs",
     "/examples/slack.rs",
     "/examples/slack_inbox/*.rs",
+    "/examples/support/seen.rs",
     "/examples/telegram.rs",
     "/examples/telegram_deferred.rs",
     "/examples/whatsapp.rs",
