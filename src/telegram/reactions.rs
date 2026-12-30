@@ -128,15 +128,6 @@ impl BotApprovalReaction {
 
 pub(super) fn parse_host_reaction(update_id: i64, value: &Value) -> Option<BotApprovalReaction> {
     let reaction = parse_reaction(update_id, value)?;
-    // The shared parser bounds the arrays and compares their contents. On the
-    // host wire, also require a known shape for every retained or added entry.
-    if !["old_reaction", "new_reaction"].into_iter().all(|key| {
-        value[key]
-            .as_array()
-            .is_some_and(|entries| entries.iter().all(is_well_formed_host_reaction_type))
-    }) {
-        return None;
-    }
     let group = match value["chat"]["type"].as_str()? {
         "group" | "supergroup" if reaction.chat < 0 => true,
         "private" if reaction.chat == reaction.actor => false,
@@ -153,7 +144,7 @@ pub(super) fn parse_host_reaction(update_id: i64, value: &Value) -> Option<BotAp
     })
 }
 
-fn is_well_formed_host_reaction_type(value: &Value) -> bool {
+fn is_well_formed_reaction_type(value: &Value) -> bool {
     let Some(fields) = value.as_object() else {
         return false;
     };
@@ -303,6 +294,19 @@ impl Telegram {
         }
         let payload = self.poll_updates(offset, wait_seconds, &allowed).await?;
         let entries = payload["result"].as_array().ok_or(Error::Payload)?;
+        // Identical retries collapse to one event. An ID with conflicting
+        // payloads has no authoritative first row, regardless of wire order.
+        let mut first = std::collections::BTreeMap::new();
+        let mut conflicts = BTreeSet::new();
+        for row in entries {
+            if let Some(id) = row["update_id"].as_i64()
+                && first
+                    .insert(id, row)
+                    .is_some_and(|previous| previous != row)
+            {
+                conflicts.insert(id);
+            }
+        }
         let mut result = TelegramInteractiveBatch {
             events: vec![],
             next_offset: None,
@@ -321,28 +325,27 @@ impl Telegram {
             if !seen.insert(id) {
                 continue;
             }
+            if conflicts.contains(&id) || !event.as_object().is_some_and(|fields| fields.len() == 2)
+            {
+                continue;
+            }
             if let Some(message) = self.message(id, &event["message"])? {
                 result
                     .events
                     .push(TelegramInteractiveEvent::Message(message));
-            } else if event["message"].is_null() && event["message_reaction_count"].is_null() {
-                if callbacks
-                    && event["message_reaction"].is_null()
-                    && let Some(callback) =
-                        parse_callback(&self.bot_id, id, &event["callback_query"])
-                {
-                    result
-                        .events
-                        .push(TelegramInteractiveEvent::Choice(callback));
-                } else if reactions
-                    && event["callback_query"].is_null()
-                    && let Some(mut reaction) = parse_reaction(id, &event["message_reaction"])
-                {
-                    reaction.bot = self.bot_id.clone();
-                    result
-                        .events
-                        .push(TelegramInteractiveEvent::Reaction(reaction));
-                }
+            } else if callbacks
+                && let Some(callback) = parse_callback(&self.bot_id, id, &event["callback_query"])
+            {
+                result
+                    .events
+                    .push(TelegramInteractiveEvent::Choice(callback));
+            } else if reactions
+                && let Some(mut reaction) = parse_reaction(id, &event["message_reaction"])
+            {
+                reaction.bot = self.bot_id.clone();
+                result
+                    .events
+                    .push(TelegramInteractiveEvent::Reaction(reaction));
             }
         }
         Ok(result)
@@ -370,6 +373,7 @@ fn parse_reaction(update_id: i64, value: &Value) -> Option<TelegramApprovalReact
     // Disallow a second choice while an old approval/denial is already set.
     if old.len() >= 32
         || new.len() != old.len() + 1
+        || !new.iter().chain(old).all(is_well_formed_reaction_type)
         || old.iter().enumerate().any(|(i, item)| {
             old[..i].contains(item) || !new.contains(item) || choice(item).is_some()
         })
@@ -542,5 +546,40 @@ mod tests {
         other.origin = url;
         let another = other.poll_with_approval_reactions(None, 0).await.unwrap();
         assert!(pending.admit(&another.reactions[0], &approval).is_err());
+    }
+
+    #[tokio::test]
+    async fn ambiguous_reactions_do_not_displace_valid_updates() {
+        let row = |id, emoji: &str| {
+            json!({"update_id":id,"message_reaction":{
+                "chat":{"id":-10055,"type":"supergroup"},"message_id":385,
+                "user":{"id":81,"is_bot":false},"date":1712345678,
+                "old_reaction":[],"new_reaction":[{"type":"emoji","emoji":emoji}]
+            }})
+        };
+        let mut mixed = row(4, "👍");
+        mixed["edited_message"] = json!({"message_id":3});
+        let mut malformed = row(5, "👍");
+        malformed["message_reaction"]["new_reaction"][0]["custom_emoji_id"] = json!("123");
+        let mut retained = row(6, "👍");
+        retained["message_reaction"]["old_reaction"] = json!([null]);
+        retained["message_reaction"]["new_reaction"] = json!([null,{"type":"emoji","emoji":"👍"}]);
+        let updates = json!({"ok":true,"result":[
+            row(1,"👍"), row(1,"👎"), row(2,"👎"), row(2,"👍"),
+            row(3,"👍"), row(3,"👍"), mixed, malformed, retained, row(7,"👎")
+        ]});
+        let (url, _calls) = server(vec![(200, "", updates.to_string())]);
+        let mut bot = Telegram::new("1:fixture").unwrap();
+        bot.origin = url;
+        let batch = bot.poll_with_approval_reactions(None, 0).await.unwrap();
+        assert_eq!(batch.next_offset, Some(8));
+        assert_eq!(
+            batch
+                .reactions
+                .iter()
+                .map(|v| v.update_id())
+                .collect::<Vec<_>>(),
+            [3, 7]
+        );
     }
 }
