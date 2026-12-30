@@ -313,11 +313,14 @@ impl Telegram {
                 .as_i64()
                 .filter(|id| *id >= 0)
                 .ok_or(Error::Payload)?;
-            if offset.is_some_and(|offset| id < offset) || !seen.insert(id) {
+            if offset.is_some_and(|offset| id < offset) {
                 continue;
             }
             let next = id.checked_add(1).ok_or(Error::Payload)?;
             result.next_offset = Some(result.next_offset.map_or(next, |old| old.max(next)));
+            if !seen.insert(id) {
+                continue;
+            }
             if let Some(message) = self.message(id, &event["message"])? {
                 result
                     .events
