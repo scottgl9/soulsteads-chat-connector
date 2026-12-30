@@ -9,7 +9,7 @@ import ssl
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers["Content-Length"]))
-        path = Path("/hook") / ("slash" if self.path == "/slash" else "choice")
+        path = Path("/events") / ("slash" if self.path == "/slash" else "choice")
         temp = path.with_suffix(".tmp")
         temp.write_text(json.dumps({
             "content": self.headers.get("Content-Type"),

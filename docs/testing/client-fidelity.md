@@ -48,7 +48,7 @@ must stay out of screenshots, recordings, and logs.
 ## Run the native chat checks
 
 Use a disposable Linux x86-64 machine with stable Rust, Python 3.11 or newer
-and free local ports. Run the following commands from the repository root.
+and Docker for the server checks. Run the commands from the repository root.
 The tests create synthetic accounts. No provider credentials are needed.
 
 With Node.js 24 installed, run the four simulator tests.
@@ -89,3 +89,20 @@ replies, selections and reaction approvals. Mattermost also calls a local
 HTTPS endpoint for buttons, dropdowns and slash commands. The runner starts
 the pinned servers on an isolated network and removes the containers and
 temporary account data on exit. These checks use the server APIs.
+
+## Isolation and CI
+
+Pull requests run Linux feature checks, including the provider library tests
+that cover connected defaults and explicit opt-outs. Run the full suites
+manually from **Native chat checks** on a trusted revision. Install and build
+dependencies before running the fixtures.
+
+The simulator and browser runners need util-linux, iproute2 and permission to
+create user and network namespaces. They start with a new home directory and
+only the loopback interface. Chromium runs with its sandbox enabled. The
+Playground driver restricts HTTP and WebSocket requests to the local app.
+Use a compatible runner if namespace creation or sandbox startup fails.
+
+The server suite runs the compiled test executable inside the pinned Synapse
+image on the same internal Docker network as the services. It publishes no
+host ports. Only the callback container receives the temporary TLS key.

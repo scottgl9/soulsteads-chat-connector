@@ -7,6 +7,9 @@ import socket
 import subprocess as sp
 import tempfile
 import time
+import sys
+
+from isolate import build, check_loopback, isolated
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -57,35 +60,47 @@ def simulators(stack):
           "--webhook-url", "http://127.0.0.1:14043/wa")
 
 
+def run_cases(binary, tests, env):
+    result = sp.run([binary, "--ignored", "--test-threads=1", *tests],
+                    cwd=ROOT, timeout=180, stdout=sp.PIPE, text=True, env=env)
+    print(result.stdout, flush=True)
+    result.check_returncode()
+    for name in tests:
+        if f"{name} ... ok" not in result.stdout:
+            raise RuntimeError(f"Missing test result for {name}")
+
+
 def main():
+    if sys.argv[1:2] == ["--isolated"]:
+        check_loopback()
+        with ExitStack() as stack:
+            simulators(stack)
+            run_cases(sys.argv[2], ["::native::sim_" + name for name in SIMULATORS], os.environ)
+        return
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("suite", choices=["simulators", "servers"])
-    args = parser.parse_args()
-    servers = args.suite == "servers"
+    servers = parser.parse_args().suite == "servers"
     features = SERVERS if servers else SIMULATORS
-    command = ["cargo", "test", "--locked", "--lib", "--features", ",".join(features)]
-    sp.run([*command, "--no-run"], cwd=ROOT, check=True)
+    binary = build("soulsteads_chat_connector", "--lib", "--features", ",".join(features))
+    if not servers:
+        return isolated(__file__, binary)
+
+    from providers import provision, SYNAPSE
     with tempfile.TemporaryDirectory(prefix="chat-qa-") as tmp, ExitStack() as stack:
-        os.environ["NATIVE_RUN_DIR"] = tmp
-        if servers:
-            from providers import provision
-            provision(stack, Path(tmp))
-        else:
-            simulators(stack)
-        # Run exact test names and reject a missing or accidentally unignored test.
-        names = ["mattermost_live", "mattermost_slash", "matrix_live"] if servers else [
-            "sim_" + name for name in SIMULATORS]
-        tests = ["::native::" + name for name in names]
-        result = sp.run([*command, "--", "--ignored", "--test-threads=1", *tests],
-                        cwd=ROOT, timeout=180, stdout=sp.PIPE, text=True)
-        print(result.stdout, flush=True)
-        result.check_returncode()
-        for name in tests:
-            if f"{name} ... ok" not in result.stdout:
-                raise RuntimeError(f"Missing test result for {name}")
+        network = provision(stack, Path(tmp))
+        mounts = []
+        for script in ("run.py", "isolate.py", "providers.py"):
+            mounts.extend(["-v", f"{HERE / script}:/tests/native/{script}:ro"])
+        sp.run(["docker", "run", "--rm", "--network", network, "--cap-drop=ALL",
+                "--user", f"{os.getuid()}:{os.getgid()}", "--tmpfs", "/qa:mode=1777",
+                "-e", "HOME=/qa", "-e", "NATIVE_RUN_DIR=/qa",
+                "-v", f"{tmp}/events:/qa/hook:ro", "-v", f"{binary}:/check:ro",
+                *mounts, "--entrypoint", "python", SYNAPSE,
+                "-B", "/tests/native/providers.py"], check=True)
 
 
 if __name__ == "__main__":
     os.umask(0o077)
-    os.environ.update(CARGO_TERM_COLOR="never", NO_PROXY="127.0.0.1,localhost", no_proxy="127.0.0.1,localhost")
+    os.environ.update(NO_PROXY="127.0.0.1,localhost", no_proxy="127.0.0.1,localhost")
     main()

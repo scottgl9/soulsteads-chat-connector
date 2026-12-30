@@ -92,7 +92,7 @@ def mattermost():
 
 def provision(stack, tmp):
     network = "native-" + secrets.token_hex(5)
-    sp.run(["docker", "network", "create", network], check=True, stdout=sp.DEVNULL)
+    sp.run(["docker", "network", "create", "--internal", network], check=True, stdout=sp.DEVNULL)
     stack.callback(sp.run, ["docker", "network", "rm", network], stdout=sp.DEVNULL, check=True)
 
     def start(name, image, *options, env=None, args=()):
@@ -103,7 +103,7 @@ def provision(stack, tmp):
         stack.callback(sp.run, ["docker", "rm", "-f", cid], stdout=sp.DEVNULL, check=True)
 
     start("db", POSTGRES, env=dict(POSTGRES_DB="qa", POSTGRES_USER="qa", POSTGRES_PASSWORD="local"))
-    start("mx", SYNAPSE, "-p", "127.0.0.1:18008:8008", "--entrypoint", "/bin/sh",
+    start("mx", SYNAPSE, "--entrypoint", "/bin/sh",
           "--tmpfs", "/data", args=["-ec", CONFIG],
           env=dict(SYNAPSE_SERVER_NAME="qa.test", SYNAPSE_REPORT_STATS="no", UID=0, GID=0))
     # Only the isolated callback service sees its private key.
@@ -113,10 +113,11 @@ def provision(stack, tmp):
             "-subj", "/CN=qahook", "-addext", "subjectAltName=DNS:qahook",
             "-keyout", hook / "key.pem", "-out", hook / "ca.pem"], check=True, stderr=sp.DEVNULL)
     (hook / "ca.pem").chmod(0o644)
+    (tmp / "events").mkdir()
     handler = Path(__file__).with_name("callback.py")
     start("qahook", SYNAPSE, "--user", f"{os.getuid()}:{os.getgid()}",
-          "-v", f"{hook}:/hook", "--entrypoint", "python", args=["-c", handler.read_text()])
-    start("mm", MATTERMOST, "-p", "127.0.0.1:18065:8065", "-v", f"{hook}/ca.pem:/qa.crt:ro",
+          "-v", f"{hook}:/hook:ro", "-v", f"{tmp}/events:/events", "--entrypoint", "python", args=["-c", handler.read_text()])
+    start("mm", MATTERMOST, "-v", f"{hook}/ca.pem:/qa.crt:ro",
           env=dict(SSL_CERT_FILE="/qa.crt", NO_PROXY="qahook", no_proxy="qahook",
                    MM_SQLSETTINGS_DATASOURCE="postgres://qa:local@db:5432/qa?sslmode=disable",
                    MM_SERVICESETTINGS_ENABLEBOTACCOUNTCREATION="true",
@@ -126,5 +127,46 @@ def provision(stack, tmp):
                    MM_SERVICESETTINGS_SITEURL=MM.split("/api")[0],
                    MM_LOGSETTINGS_ENABLEDIAGNOSTICS="false",
                    MM_EMAILSETTINGS_SENDEMAILNOTIFICATIONS="false"))
+    return network
+
+
+def check():
+    from run import run_cases
+    tmp = Path(os.environ["NATIVE_RUN_DIR"])
     (tmp / "matrix").write_text(json.dumps(matrix()))
     (tmp / "mattermost").write_text(json.dumps(mattermost()))
+    run_cases("/check", ["::native::mattermost_live", "::native::mattermost_slash",
+                         "::native::matrix_live"], os.environ)
+
+
+async def relay(reader, writer, host, port):
+    # Keep plaintext test endpoints loopback-only in the connector.
+    try:
+        remote, upstream = await asyncio.open_connection(host, port)
+    except OSError:
+        writer.close()
+        return
+
+    async def pipe(src, dst):
+        try:
+            while data := await src.read(65536):
+                dst.write(data)
+                await dst.drain()
+        finally:
+            dst.close()
+
+    await asyncio.gather(pipe(reader, upstream), pipe(remote, writer), return_exceptions=True)
+
+
+async def main():
+    async with (
+        await asyncio.start_server(lambda r, w: relay(r, w, "mx", 8008), "127.0.0.1", 18008),
+        await asyncio.start_server(lambda r, w: relay(r, w, "mm", 8065), "127.0.0.1", 18065),
+    ):
+        await asyncio.to_thread(check)
+
+
+if __name__ == "__main__":
+    import asyncio
+    os.umask(0o077)
+    asyncio.run(main())

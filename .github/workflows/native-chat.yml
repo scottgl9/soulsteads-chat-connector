@@ -6,8 +6,6 @@ on:
       - 'src/**'
       - 'tests/**'
       - '.github/workflows/native-chat.yml'
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -18,7 +16,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
+  providers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Check Telegram without Slack Socket Mode
+        run: cargo test --locked --no-default-features --features telegram --lib --test slack_retirement
+      - name: Check Matrix and Mattermost together
+        run: cargo test --locked --features matrix,mattermost --lib
+      - name: Check command and reaction defaults with explicit opt-outs
+        run: cargo test --locked --features discord,telegram --lib
+      - name: Check enabled Socket Mode retirement
+        run: cargo test --locked --features slack-socket-mode --test slack_retirement
+
+  qualification:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -41,9 +58,6 @@ jobs:
         if: matrix.suite == 'simulators'
         with:
           node-version: 24
-      - name: Check Telegram without Slack Socket Mode
-        if: matrix.suite == 'simulators'
-        run: cargo test --locked --no-default-features --features telegram
       - name: Install simulator dependencies
         if: matrix.suite == 'simulators'
         run: npm ci --prefix tests/native --ignore-scripts --no-audit --no-fund
