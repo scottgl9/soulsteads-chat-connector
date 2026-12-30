@@ -322,16 +322,14 @@ impl Telegram {
             if offset.is_some_and(|offset| id < offset) || !seen.insert(id) {
                 continue;
             }
+            if conflicts.contains(&id) || !event.as_object().is_some_and(|fields| fields.len() == 2)
+            {
+                continue;
+            }
             if let Some(message) = self.message(id, &event["message"])? {
                 result
                     .events
                     .push(TelegramInteractiveEvent::Message(message));
-            } else if conflicts.contains(&id)
-                || !event.as_object().is_some_and(|fields| fields.len() == 2)
-            {
-                // Preserve ordinary message handling, but never project a
-                // callback or reaction from an ambiguous update.
-                continue;
             } else if callbacks
                 && let Some(callback) = parse_callback(&self.bot_id, id, &event["callback_query"])
             {

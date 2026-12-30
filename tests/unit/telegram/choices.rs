@@ -314,3 +314,27 @@ async fn main_chat_menu_does_not_request_reactions_or_add_a_thread() {
     };
     assert_eq!(pending.admit(selection, &policy), Ok("low"));
 }
+
+#[tokio::test]
+async fn overlapping_updates_cannot_choose_a_text_command_by_wire_order() {
+    let command = json!({
+        "chat":{"id":-10055},"from":{"id":81,"is_bot":false},
+        "message_id":99,"text":"/reasoning reset"
+    });
+    let updates = json!({"ok":true,"result":[
+        {"update_id":1,"message":command},
+        {"update_id":1,"callback_query":callback("low")},
+        {"update_id":2,"callback_query":callback("high")},
+        {"update_id":2,"message":command},
+        {"update_id":3,"message":command,"callback_query":callback("low")},
+        {"update_id":4,"message":command},
+        {"update_id":4,"message":command}
+    ]});
+    let (url, _calls) = server(vec![(200, "", updates.to_string())]);
+    let mut bot = Telegram::new("1:fixture").unwrap();
+    bot.origin = url;
+    let batch = bot.poll_interactive(None, 0, true).await.unwrap();
+    assert_eq!(batch.next_offset, Some(5));
+    assert_eq!(batch.events.len(), 1);
+    assert!(matches!(&batch.events[0], TelegramInteractiveEvent::Message(m) if m.event_id()=="4"));
+}
