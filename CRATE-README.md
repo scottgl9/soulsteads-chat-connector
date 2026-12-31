@@ -55,6 +55,7 @@ soulsteads-chat-connector = { version = "0.3.0", default-features = false, featu
 
 | App | Cargo feature | Setup guide |
 | --- | --- | --- |
+| Microsoft Teams | `teams` | [Teams host adapter](https://github.com/soulsteads/soulsteads-chat-connector/blob/main/docs/TEAMS.md) |
 | Telegram | `telegram` | [Telegram](https://github.com/soulsteads/soulsteads-chat-connector/blob/v0.3.0/docs/TELEGRAM.md) |
 | Slack | `slack` | [Slack](https://github.com/soulsteads/soulsteads-chat-connector/blob/v0.3.0/docs/SLACK.md) |
 | Discord | `discord` | [Discord](https://github.com/soulsteads/soulsteads-chat-connector/blob/v0.3.0/docs/DISCORD.md) |

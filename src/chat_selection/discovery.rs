@@ -130,7 +130,9 @@ async fn discover(
         Provider::Matrix | Provider::Mattermost => {
             trusted_server(connection.server).map_err(|_| DiscoveryError::MissingConnection)?
         }
-        Provider::Telegram | Provider::Web => return Err(DiscoveryError::ManualSelectionRequired),
+        Provider::Teams | Provider::Telegram | Provider::Web => {
+            return Err(DiscoveryError::ManualSelectionRequired);
+        }
         Provider::WhatsApp => return Err(DiscoveryError::LinkedDeviceRequired),
     };
     let credential = connection

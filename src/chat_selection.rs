@@ -114,7 +114,8 @@ impl ChatReference {
             Provider::Matrix => matrix(input, configured_server),
             Provider::Mattermost => mattermost(input, configured_server),
             Provider::WhatsApp => whatsapp(input),
-            Provider::Web => Err(SelectionError::InvalidReference),
+            Provider::Teams if teams_chat_id(input) => exact(input),
+            Provider::Teams | Provider::Web => Err(SelectionError::InvalidReference),
         }?;
         Ok(Self { destination })
     }
@@ -574,8 +575,31 @@ pub fn valid_chat_id(provider: Provider, value: &str) -> bool {
         Provider::Matrix => matrix_id(value, '!'),
         Provider::Mattermost => mattermost_id(value),
         Provider::WhatsApp => whatsapp_chat_id(value),
+        Provider::Teams => teams_chat_id(value),
         Provider::Web => false,
     }
+}
+
+fn teams_chat_id(value: &str) -> bool {
+    // Personal conversations and channel/group chat IDs. A Teams deep
+    // link or an activity-specific reply chain is not a channel ID.
+    let token = |s: &str| {
+        !s.is_empty()
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'=' | b'.'))
+    };
+    value.len() <= 1024
+        && (value.strip_prefix("a:").is_some_and(token)
+            || value
+                .strip_prefix("19:")
+                .and_then(|s| s.split_once('@'))
+                .is_some_and(|(id, domain)| {
+                    token(id)
+                        && matches!(
+                            domain,
+                            "thread.v2" | "thread.tacv2" | "thread.skype" | "thread.v2.skype"
+                        )
+                }))
 }
 
 fn whatsapp_chat_id(input: &str) -> bool {

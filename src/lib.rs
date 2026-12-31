@@ -54,6 +54,8 @@ pub mod matrix_typing;
 pub mod mattermost;
 #[cfg(feature = "slack")]
 pub mod slack;
+#[cfg(feature = "teams")]
+pub mod teams;
 #[cfg(feature = "telegram")]
 pub mod telegram;
 #[cfg(all(
@@ -88,6 +90,7 @@ pub enum Provider {
     Matrix,
     WhatsApp,
     Web,
+    Teams,
 }
 
 /// Context where an incoming message actually appeared. Separate from the
@@ -119,6 +122,7 @@ pub struct Message {
         feature = "mattermost",
         feature = "matrix",
         feature = "whatsapp",
+        feature = "teams",
         feature = "web"
     ))]
     destination: Box<Destination>,
@@ -131,10 +135,16 @@ pub struct Message {
     feature = "mattermost",
     feature = "matrix",
     feature = "whatsapp",
+    feature = "teams",
     feature = "web"
 ))]
 #[derive(Clone, Debug)]
 enum Destination {
+    #[cfg(feature = "teams")]
+    Teams {
+        session: std::sync::Arc<()>,
+        conversation: String,
+    },
     #[cfg(feature = "web")]
     Web {
         session: std::sync::Arc<()>,
@@ -199,6 +209,7 @@ impl Message {
     /// happens here; authorize the caller before fetching the bytes.
     pub fn attachment(&self) -> Option<AttachmentInfo> {
         #[cfg(any(
+            feature = "teams",
             feature = "web",
             feature = "telegram",
             feature = "slack",
@@ -208,6 +219,8 @@ impl Message {
             feature = "whatsapp"
         ))]
         match self.destination.as_ref() {
+            #[cfg(feature = "teams")]
+            Destination::Teams { .. } => None,
             #[cfg(feature = "web")]
             Destination::Web { attachment, .. } => attachment.as_ref().map(Attachment::info),
             #[cfg(feature = "telegram")]
@@ -236,6 +249,7 @@ impl Message {
                 .map(crate::whatsapp::WhatsAppAttachment::info),
         }
         #[cfg(not(any(
+            feature = "teams",
             feature = "web",
             feature = "telegram",
             feature = "slack",
@@ -465,6 +479,7 @@ pub trait Reply {
     feature = "mattermost",
     feature = "matrix",
     feature = "whatsapp",
+    feature = "teams",
     feature = "web"
 ))]
 fn check_text(text: &str, limit: usize) -> Result<(), Error> {
