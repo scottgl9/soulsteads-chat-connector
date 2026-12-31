@@ -30,8 +30,14 @@ one connection. The host owns the HTTP endpoint and Microsoft credentials.
 
 Use the exact Teams sender ID from `from.id`. Personal and group chats
 use the conversation ID and main context. Channel turns use the Teams
-channel ID and the exact Bot Framework conversation ID as the thread key.
-A missing channel ID cannot establish a channel destination. Discovery is
+channel ID. For a conversation of the form `<channel>;messageid=<root>`,
+a post whose activity ID equals the root and has no parent uses the main
+grant. A reply must identify that root in `replyToId` and uses a thread
+grant keyed by the root activity ID. The adapter rejects ambiguous channel
+turns. If the SDK issues a different activity ID for a new post, use
+`verified_channel_post` only when the host independently verified that the
+turn started a new post. An absent parent alone is insufficient. The adapter keeps the full conversation ID for delivery. Card submissions and
+reactions target the card ID and use the original prompt’s grant. Discovery is
 manual. For a saved chat reference use its canonical ID, not a deep link.
 
 ## Publish and handle commands

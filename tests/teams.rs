@@ -84,7 +84,8 @@ async fn menus_commands_and_replies_are_scoped_to_the_authenticated_turn() {
     assert_eq!(bot(&h).reply(&m, "no").await, Err(Error::WrongDestination));
     let mut channel = activity();
     channel["conversation"] =
-        json!({"id":"thread","tenantId":"tenant","conversationType":"channel"});
+        json!({"id":"channel;messageid=thread","tenantId":"tenant","conversationType":"channel"});
+    channel["replyToId"] = json!("thread");
     channel["channelData"] = json!({"channel":{"id":"channel"}});
     channel["text"] = json!("<at>Bot</at> /ping now");
     channel["entities"] =
@@ -98,7 +99,7 @@ async fn menus_commands_and_replies_are_scoped_to_the_authenticated_turn() {
     b.reply(&in_thread, "ok").await.unwrap();
     let sent = h.0.lock().unwrap();
     assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0]["conversation"]["id"], "thread");
+    assert_eq!(sent[0]["conversation"]["id"], "channel;messageid=thread");
     assert_eq!(sent[0]["replyToId"], "event");
 }
 
@@ -223,4 +224,111 @@ fn select_exact_teams_conversations_without_treating_links_as_ids() {
     ] {
         assert!(ChatReference::parse(Provider::Teams, id, None).is_err());
     }
+}
+
+#[tokio::test]
+async fn channel_grants_distinguish_roots_replies_and_card_targets() {
+    let host = Host::default();
+    let b = bot(&host);
+    let mut a = activity();
+    a["id"] = json!("root");
+    a["conversation"] =
+        json!({"id":"channel;messageid=root","tenantId":"tenant","conversationType":"channel"});
+    a["channelData"] = json!({"channel":{"id":"channel"}});
+    let rules = |context| {
+        RULES.map(|rule| AccessRule {
+            conversation: "channel",
+            context,
+            ..rule
+        })
+    };
+    let main_rules = rules(ContextScope::Main);
+    let thread_rules = rules(ContextScope::Thread("root"));
+    let other_rules = rules(ContextScope::Thread("other"));
+    let main = AccessPolicy::new(&main_rules);
+    let thread = AccessPolicy::new(&thread_rules);
+    let other = AccessPolicy::new(&other_rules);
+    let root = message(&b, &a);
+    assert_eq!(root.thread_id(), None);
+    assert!(main.allows(&root, Interaction::Command));
+    assert!(!thread.allows(&root, Interaction::Command));
+    assert!(b.approval(&root, "Proceed?", &thread).await.is_err());
+    let pending = b.approval(&root, "Proceed?", &main).await.unwrap();
+
+    a["id"] = json!("reply");
+    a["replyToId"] = json!("root");
+    let reply = message(&b, &a);
+    assert_eq!(reply.thread_id(), Some("root"));
+    assert!(!main.allows(&reply, Interaction::Command));
+    assert!(thread.allows(&reply, Interaction::Command));
+    assert!(!other.allows(&reply, Interaction::Command));
+    assert!(b.approval(&reply, "Proceed?", &main).await.is_err());
+    let second = b.approval(&reply, "Proceed?", &thread).await.unwrap();
+    let sent = host.0.lock().unwrap();
+    for (i, target) in ["root", "reply"].into_iter().enumerate() {
+        assert_eq!(sent[i]["conversation"]["id"], "channel;messageid=root");
+        assert_eq!(sent[i]["replyToId"], target);
+    }
+    a["id"] = json!("action");
+    a["text"] = Value::Null;
+    for (i, prompt, allowed, denied) in
+        [(0, &pending, &main, &thread), (1, &second, &thread, &main)]
+    {
+        a["replyToId"] = json!(prompt.message_id());
+        a["value"] = sent[i]["attachments"][0]["content"]["actions"][0]["data"].clone();
+        let e = b.verified_activity(&a).unwrap().unwrap();
+        assert_eq!(prompt.admit(&e, allowed), Some(TeamsDecision::Approve));
+        assert_eq!(prompt.admit(&e, denied), None);
+        let mut wrong = a.clone();
+        wrong["conversation"]["id"] = json!("channel;messageid=other");
+        assert_eq!(
+            prompt.admit(&b.verified_activity(&wrong).unwrap().unwrap(), allowed),
+            None
+        );
+    }
+}
+
+#[test]
+fn refuse_unproven_channel_context() {
+    let b = bot(&Host::default());
+    for (physical, parent) in [
+        ("channel", None),
+        ("channel", Some("root")),
+        ("channel", Some("other")),
+        ("elsewhere;messageid=root", Some("root")),
+        ("channel;messageid=", None),
+        ("channel;messageid=root;messageid=other", Some("root")),
+        ("channel;messageid=root", None),
+        ("channel;messageid=root", Some("other")),
+        ("channel;messageid=event", Some("event")),
+    ] {
+        let mut a = activity();
+        a["conversation"] = json!({"id":physical,"tenantId":"tenant","conversationType":"channel"});
+        a["channelData"] = json!({"channel":{"id":"channel"}});
+        if let Some(id) = parent {
+            a["replyToId"] = json!(id);
+        }
+        assert!(matches!(
+            b.verified_activity(&a),
+            Err(Error::WrongDestination)
+        ));
+    }
+}
+
+#[test]
+fn only_a_confirmed_channel_post_can_use_a_distinct_activity_id() {
+    let b = bot(&Host::default());
+    let mut a = activity();
+    a["conversation"] =
+        json!({"id":"c;messageid=root","tenantId":"tenant","conversationType":"channel"});
+    a["channelData"] = json!({"channel":{"id":"c"}});
+    assert!(b.verified_activity(&a).is_err());
+    let Some(TeamsEvent::Message(m)) = b.verified_channel_post(&a).unwrap() else {
+        panic!()
+    };
+    assert_eq!(m.event_id(), "event");
+    assert_eq!(m.thread_id(), None);
+    a["replyToId"] = json!("root");
+    assert!(b.verified_channel_post(&a).is_err());
+    assert_eq!(message(&b, &a).thread_id(), Some("root"));
 }

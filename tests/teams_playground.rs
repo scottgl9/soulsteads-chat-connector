@@ -60,24 +60,30 @@ const COMMAND: [CommandSpec; 1] = [CommandSpec {
 
 async fn receive(State(app): State<Arc<App>>, Json(activity): Json<Value>) {
     let bot = &app.bot;
-    let Some(event) = bot.verified_activity(&activity).unwrap() else {
+    // This synthetic scenario sends exactly one new channel post. The
+    // playground assigns separate activity and post IDs for that turn.
+    let event = if activity["type"] == "message"
+        && activity["conversation"]["conversationType"] == "channel"
+    {
+        bot.verified_channel_post(&activity)
+    } else {
+        bot.verified_activity(&activity)
+    };
+    let Some(event) = event.unwrap() else {
         return;
     };
     let chat = activity["conversation"]["id"].as_str().unwrap();
-    let channel = activity["channelData"]["channel"]["id"].as_str();
+
     let kind = activity["conversation"]["conversationType"]
         .as_str()
         .unwrap();
     let rules = [Interaction::Command, Interaction::Approval].map(|interaction| AccessRule {
         interaction,
         provider: Provider::Teams,
-        conversation: channel.unwrap_or(chat),
+        conversation: if kind == "channel" { "team-id" } else { chat },
         sender: SenderScope::Exact("user-id-0"),
-        context: if channel.is_some() {
-            ContextScope::Thread(chat)
-        } else {
-            ContextScope::Main
-        },
+        // The driver starts a new channel post, never a threaded reply.
+        context: ContextScope::Main,
     });
     let policy = AccessPolicy::new(&rules);
     let mut pending = app.pending.lock().await;

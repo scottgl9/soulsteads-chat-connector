@@ -116,7 +116,11 @@ impl TeamsPrompt {
         };
         if self.origin.sender_id() != actor.sender_id()
             || self.origin.conversation_id() != actor.conversation_id()
-            || self.origin.context() != actor.context()
+            // A card posted from the channel root is itself a reply. Bind
+            // its callback to that root, then authorize the original scope.
+            || !(self.origin.context() == actor.context()
+                || (self.origin.thread_id().is_none()
+                    && actor.thread_id().is_some()))
             || !policy.allows(&self.origin, self.intent)
         {
             return None;
@@ -184,6 +188,28 @@ impl<T: TeamsTransport> Teams<T> {
     /// The SDK host must verify the Bot Framework token, audience, channel
     /// and service URL before calling this method. No network requests here.
     pub fn verified_activity(&self, a: &Value) -> Result<Option<TeamsEvent>, Error> {
+        self.decode_activity(a, false)
+    }
+
+    /// Only for an authenticated channel post independently verified as a
+    /// new root by the host when the SDK uses a different activity ID.
+    /// Never infer this from a missing parent alone.
+    pub fn verified_channel_post(&self, a: &Value) -> Result<Option<TeamsEvent>, Error> {
+        if a["type"] != "message"
+            || a["conversation"]["conversationType"] != "channel"
+            || !a["replyToId"].is_null()
+            || !a["value"].is_null()
+        {
+            return Err(Error::WrongDestination);
+        }
+        self.decode_activity(a, true)
+    }
+
+    fn decode_activity(
+        &self,
+        a: &Value,
+        confirmed_post: bool,
+    ) -> Result<Option<TeamsEvent>, Error> {
         let kind = a["type"].as_str().ok_or(Error::Payload)?;
         if !matches!(kind, "message" | "messageReaction") {
             return Ok(None);
@@ -212,7 +238,29 @@ impl<T: TeamsTransport> Teams<T> {
         let conversation = id(&conv["id"])?;
         let (channel, thread) = match conv["conversationType"].as_str() {
             Some("personal" | "groupChat") if data["channel"].is_null() => (conversation, None),
-            Some("channel") => (id(&data["channel"]["id"])?, Some(conversation.into())),
+            Some("channel") => {
+                let channel = id(&data["channel"]["id"])?;
+                // A channel ID alone cannot identify a post. Teams encodes
+                // the root activity separately from the physical channel.
+                let root = conversation
+                    .strip_prefix(channel)
+                    .and_then(|suffix| suffix.strip_prefix(";messageid="))
+                    .filter(|root| valid(root) && !root.contains(';'))
+                    .ok_or(Error::WrongDestination)?;
+                let activity = id(&a["id"])?;
+                let thread = if kind == "messageReaction" || !a["value"].is_null() {
+                    // For a card action or reaction, replyToId identifies
+                    // the card, not the root. The pending prompt checks both.
+                    Some(root.into())
+                } else if (confirmed_post || activity == root) && a["replyToId"].is_null() {
+                    None
+                } else if activity != root && a["replyToId"] == root {
+                    Some(root.into())
+                } else {
+                    return Err(Error::WrongDestination);
+                };
+                (channel, thread)
+            }
             _ => return Ok(None),
         };
         let sender = id(&a["from"]["id"])?;
