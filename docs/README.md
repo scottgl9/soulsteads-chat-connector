@@ -26,7 +26,7 @@ dependency and run a complete reply flow without a provider account.
 ## Provider setup
 
 [Telegram](TELEGRAM.md) · [Slack](SLACK.md) · [Discord](DISCORD.md) ·
-[Mattermost](MATTERMOST.md) · [Matrix](MATRIX.md) ·
+[Mattermost](MATTERMOST.md) · [Matrix](MATRIX.md) · [Teams](TEAMS.md) ·
 [WhatsApp Business](WHATSAPP.md) · [Web chat](WEB.md)
 
 ### Optional native integrations

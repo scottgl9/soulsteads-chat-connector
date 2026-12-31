@@ -51,6 +51,7 @@ impl PostedReply {
 // Public message metadata is not an installation identity (e.g. two Slack
 // workspaces can use the same event ID). Compare the private route as well.
 #[cfg(any(
+    feature = "teams",
     feature = "telegram",
     feature = "slack",
     feature = "discord",
@@ -64,6 +65,8 @@ fn same_installation(a: &Message, b: &Message) -> bool {
     match (a.destination.as_ref(), b.destination.as_ref()) {
         #[cfg(feature = "telegram")]
         (Telegram { bot: a, .. }, Telegram { bot: b, .. }) => a == b,
+        #[cfg(feature = "teams")]
+        (Teams { session: a, .. }, Teams { session: b, .. }) => std::sync::Arc::ptr_eq(a, b),
         #[cfg(feature = "slack")]
         (
             Slack {
@@ -93,6 +96,7 @@ fn same_installation(a: &Message, b: &Message) -> bool {
 }
 
 #[cfg(not(any(
+    feature = "teams",
     feature = "telegram",
     feature = "slack",
     feature = "discord",
@@ -580,7 +584,7 @@ fn plan_parts(provider: crate::Provider, source: &str) -> Result<Vec<&str>, Erro
     let (plain_limit, wire_limit) = match provider {
         Provider::Discord => (usize::MAX, 2000),
         Provider::Slack | Provider::Mattermost => (usize::MAX, 4000),
-        Provider::Matrix => (4000, 32768),
+        Provider::Teams | Provider::Matrix => (4000, 32768),
         Provider::Telegram => (4096, 32768),
         Provider::WhatsApp => (usize::MAX, 4096),
         Provider::Web => return Err(Error::Unsupported),

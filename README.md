@@ -63,6 +63,7 @@ Run the same command to upgrade a verified `v0.2.0` installation to `v0.3.0`.
 
 | Chat app | Receive | Reply | Setup |
 | --- | --- | --- | --- |
+| Microsoft Teams | Authenticated Agents SDK activities | Original conversation and activity | [Teams](docs/TEAMS.md) |
 | Telegram | Bot API polling | Original message and forum topic | [Telegram](docs/TELEGRAM.md) |
 | Slack | Signed Events API webhook or Socket Mode | Original thread, or a new thread on the original message | [Slack](docs/SLACK.md) |
 | Discord | Bot Gateway | Original message in its channel or thread | [Discord](docs/DISCORD.md) |
@@ -86,7 +87,7 @@ cargo add soulsteads-chat-connector@0.3.0 --no-default-features --features teleg
 
 | For this integration | Enable |
 | --- | --- |
-| Bot polling, webhooks, Gateway and chat replies | `telegram`, `slack`, `discord`, `mattermost`, `matrix` or `whatsapp` |
+| Bot polling, webhooks, Gateway and chat replies | `teams`, `telegram`, `slack`, `discord`, `mattermost`, `matrix` or `whatsapp` |
 | Slack Socket Mode | `slack-socket-mode` |
 | Matrix SDK gateway, with optional end-to-end encryption | `matrix-native-gateway` and optionally `matrix-native-encryption` |
 | WhatsApp through an existing linked device on Unix | `whatsapp-linked-device` |
