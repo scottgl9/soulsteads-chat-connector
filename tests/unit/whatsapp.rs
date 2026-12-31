@@ -1,5 +1,7 @@
 use super::*;
 use crate::test_support::server;
+#[path = "whatsapp/native.rs"]
+mod native_events;
 
 fn bot(account: &str, phone: &str) -> WhatsApp {
     WhatsApp::new("access-fixture", "app-secret", "verify-me", account, phone).unwrap()

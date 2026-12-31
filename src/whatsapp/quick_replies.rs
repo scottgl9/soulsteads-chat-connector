@@ -196,7 +196,7 @@ impl WhatsApp {
         policy: &AccessPolicy<'_>,
     ) -> Result<Vec<WhatsAppQuickReplySelection>, Error> {
         Ok(self
-            .menu_selections(header, body, &menu.0, "button_reply", policy)?
+            .button_items(&self.verified_payload(header, body)?, menu, policy)?
             .into_iter()
             .map(|(event_id, button_id)| WhatsAppQuickReplySelection {
                 event_id,
@@ -216,21 +216,37 @@ impl WhatsApp {
         policy: &AccessPolicy<'_>,
     ) -> Result<Vec<WhatsAppListSelection>, Error> {
         Ok(self
-            .menu_selections(header, body, &menu.0, "list_reply", policy)?
+            .list_items(&self.verified_payload(header, body)?, menu, policy)?
             .into_iter()
             .map(|(event_id, row_id)| WhatsAppListSelection { event_id, row_id })
             .collect())
     }
 
+    pub(super) fn button_items(
+        &self,
+        payload: &Value,
+        menu: &WhatsAppQuickReplyMenu,
+        policy: &AccessPolicy<'_>,
+    ) -> Result<Vec<(String, String)>, Error> {
+        self.menu_selections(payload, &menu.0, "button_reply", policy)
+    }
+
+    pub(super) fn list_items(
+        &self,
+        payload: &Value,
+        menu: &WhatsAppListMenu,
+        policy: &AccessPolicy<'_>,
+    ) -> Result<Vec<(String, String)>, Error> {
+        self.menu_selections(payload, &menu.0, "list_reply", policy)
+    }
+
     fn menu_selections(
         &self,
-        header: &str,
-        body: &[u8],
+        payload: &Value,
         menu: &SentMenu,
         reply_kind: &str,
         policy: &AccessPolicy<'_>,
     ) -> Result<Vec<(String, String)>, Error> {
-        let payload = self.verified_payload(header, body)?;
         if menu.account != self.account || menu.phone != self.phone {
             return Err(Error::WrongDestination);
         }
@@ -239,7 +255,7 @@ impl WhatsApp {
         }
         let mut seen = HashSet::new();
         Ok(self
-            .scoped_items(&payload)
+            .scoped_items(payload)
             .filter_map(|item| {
                 if item["type"] != "interactive"
                     || item["interactive"]["type"] != reply_kind
