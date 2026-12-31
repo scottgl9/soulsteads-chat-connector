@@ -702,6 +702,110 @@ async fn linked_reactions_are_live_same_self_chat_and_deduplicated() {
 }
 
 #[tokio::test]
+async fn native_group_reactions_require_own_target_participant_and_chat() {
+    use whatsapp_rust::wacore::{
+        store::Device,
+        types::message::{MessageInfo, MessageSource},
+    };
+
+    let (_root, directory) = directory();
+    let database = directory.join("whatsapp.db");
+    let store = SqliteStore::new(database.to_str().unwrap()).await.unwrap();
+    // Use the existing offline SDK fixture pattern, not a paired device.
+    let mut profile = Device::new();
+    profile.pn = Some("12025550101:2@s.whatsapp.net".parse().unwrap());
+    store.save_device_data_for_device(1, &profile).await.unwrap();
+    drop(store);
+    fs::set_permissions(&database, fs::Permissions::from_mode(0o600)).unwrap();
+    let device = LinkedDevice::prepare(&directory, |_| async {
+        panic!("preparation must not pair")
+    })
+    .await
+    .unwrap();
+    assert_eq!(device.bot.client().pn(), profile.pn);
+    assert!(device.bot.client().lid().is_none());
+
+    let chat = "120363000000012345@g.us";
+    let own = "12025550101@s.whatsapp.net";
+    let actor = "12025550102@s.whatsapp.net";
+    let mut info = MessageInfo {
+        source: MessageSource {
+            chat: chat.parse().unwrap(),
+            sender: "12025550102:3@s.whatsapp.net".parse().unwrap(),
+            is_group: true,
+            is_from_me: false,
+            ..Default::default()
+        },
+        id: "group-reaction-id".into(),
+        ..Default::default()
+    };
+    let make = |remote: Option<&str>, participant: Option<&str>, target: Option<&str>,
+                from_me: bool| wa::Message {
+        reaction_message: wa::message::ReactionMessage {
+            key: wa::MessageKey {
+                remote_jid: remote.map(str::to_owned),
+                participant: participant.map(str::to_owned),
+                from_me: Some(from_me),
+                id: target.map(str::to_owned),
+                ..Default::default()
+            }
+            .into(),
+            text: Some("✅".into()),
+            ..Default::default()
+        }
+        .into(),
+        ..Default::default()
+    };
+    let context = |message: &wa::Message, info: &MessageInfo| {
+        MessageContext::from_parts(message, info, device.bot.client())
+    };
+    let native = ReactionTracker {
+        include_incoming: true,
+        ..Default::default()
+    };
+    let valid = make(Some(chat), Some(own), Some("synthetic-target"), false);
+    // Merely preparing the legacy callback does not admit group reactions.
+    assert!(reaction(&context(&valid, &info), &ReactionTracker::default()).is_none());
+
+    for invalid in [
+        make(Some(chat), None, Some("synthetic-target"), false),
+        make(Some(chat), Some(actor), Some("synthetic-target"), false),
+        make(
+            Some(chat),
+            Some("12025550101@lid"),
+            Some("synthetic-target"),
+            false,
+        ),
+        make(
+            Some("120363000000012346@g.us"),
+            Some(own),
+            Some("synthetic-target"),
+            false,
+        ),
+        make(Some(chat), Some(own), None, false),
+        make(Some(chat), Some(own), Some("invalid target"), false),
+        make(Some(chat), Some(own), Some("synthetic-target"), true),
+    ] {
+        assert!(reaction(&context(&invalid, &info), &native).is_none());
+    }
+    let mut mixed = valid.clone();
+    mixed.conversation = Some("not a reaction-only event".into());
+    assert!(reaction(&context(&mixed, &info), &native).is_none());
+    info.is_offline = true;
+    assert!(reaction(&context(&valid, &info), &native).is_none());
+    info.is_offline = false;
+
+    // An admitted reaction remains an observation; the host must still
+    // match the target ID and the full actor address to its pending prompt.
+    let event = reaction(&context(&valid, &info), &native).unwrap();
+    assert_eq!(event.canonical_chat, chat);
+    assert_eq!(event.target, "synthetic-target");
+    assert_eq!(event.text, "✅");
+    assert_eq!(Reply(context(&valid, &info)).sender_address(), actor);
+    assert!(reaction(&context(&valid, &info), &native).is_none());
+}
+
+#[tokio::test]
 async fn synthetic_sdk_loopback_first_noise_packet_then_stop() {
     let (_root, directory) = directory();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
