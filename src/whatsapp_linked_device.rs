@@ -113,7 +113,7 @@ pub enum QuoteTarget {
     Unusable,
 }
 
-/// A live same-self-chat reaction. It conveys routing facts only; the host
+/// A live same-chat reaction. It conveys routing facts only; the host
 /// must correlate the exact target with its own pending one-use control.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Reaction {
@@ -130,10 +130,13 @@ pub struct Reaction {
 type ReactionCallback =
     Arc<dyn Fn(Reaction, Reply) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
 #[derive(Default)]
-struct ReactionTracker(std::sync::Mutex<HashMap<(String, String), Instant>>);
+struct ReactionTracker {
+    seen: std::sync::Mutex<HashMap<(String, String), Instant>>,
+    include_incoming: bool,
+}
 impl ReactionTracker {
     fn admit(&self, chat: &str, id: &str) -> bool {
-        let Ok(mut seen) = self.0.lock() else {
+        let Ok(mut seen) = self.seen.lock() else {
             return false;
         };
         seen.retain(|_, at| at.elapsed() < Duration::from_secs(600));
@@ -149,11 +152,18 @@ impl ReactionTracker {
 fn reaction(context: &MessageContext, tracker: &ReactionTracker) -> Option<Reaction> {
     let info = &context.info;
     let source = &info.source;
+    let same_actor = source.chat.is_same_chat_as(&source.sender);
+    let admitted_source = if source.is_from_me {
+        !source.is_group && same_actor
+    } else if source.is_group {
+        tracker.include_incoming && source.chat.server.as_str() == "g.us"
+    } else {
+        tracker.include_incoming && same_actor
+    };
     if info.is_offline
         || info.unavailable_request_id.is_some()
-        || !source.is_from_me
-        || source.is_group
-        || source.chat.user != source.sender.user
+        || !(source.sender.is_pn() || source.sender.is_lid())
+        || !admitted_source
     {
         return None;
     }
@@ -167,29 +177,49 @@ fn reaction(context: &MessageContext, tracker: &ReactionTracker) -> Option<React
     let payload = context.message.reaction_message.as_option()?;
     let key = payload.key.as_option()?;
     let target = key.id.as_deref().filter(|id| valid_id(id))?;
+    // Incoming keys can be relative to the other device. Only accept a
+    // remote direct address for this chat or this device's own identity.
+    let own = |jid: &Jid| {
+        [context.client.pn(), context.client.lid()]
+            .iter()
+            .flatten()
+            .any(|me| me.is_same_chat_as(jid))
+    };
     let same_chat = key.remote_jid.as_deref().is_none_or(|remote| {
-        remote
-            .parse::<Jid>()
-            .is_ok_and(|remote| remote.is_same_chat_as(&source.chat))
+        remote.parse::<Jid>().is_ok_and(|remote| {
+            remote.is_same_chat_as(&source.chat)
+                || (!source.is_group && !source.is_from_me && own(&remote))
+        })
     });
+    if source.is_group
+        && !key
+            .participant
+            .as_deref()
+            .is_some_and(|p| p.parse::<Jid>().is_ok_and(|jid| own(&jid)))
+    {
+        return None;
+    }
     let text = payload.text.as_deref().filter(|text| {
-        !text.is_empty() && text.len() <= 32 && !text.chars().any(char::is_control)
+        (tracker.include_incoming || !text.is_empty())
+            && text.len() <= 64
+            && !text.chars().any(|c| c.is_control() || c.is_whitespace())
     })?;
     if !valid_id(&info.id)
         || !same_chat
-        || key.from_me != Some(true)
+        || key.from_me != Some(source.is_from_me)
         || !tracker.admit(&source.chat.to_non_ad_string(), &info.id)
     {
         return None;
     }
-    let alternate_chat = source
-        .recipient_alt
-        .as_ref()
-        .filter(|alternate| {
-            (source.chat.is_lid() && alternate.is_pn())
-                || (source.chat.is_pn() && alternate.is_lid())
-        })
-        .map(|alternate| alternate.to_non_ad_string());
+    let alternate_chat = if source.is_from_me {
+        source.recipient_alt.as_ref()
+    } else {
+        source.sender_alt.as_ref()
+    }
+    .filter(|alternate| {
+        (source.chat.is_lid() && alternate.is_pn()) || (source.chat.is_pn() && alternate.is_lid())
+    })
+    .map(|alternate| alternate.to_non_ad_string());
     Some(Reaction {
         chat: source.chat.to_string(),
         canonical_chat: source.chat.to_non_ad_string(),
@@ -215,11 +245,59 @@ async fn dispatch_reaction(
 #[derive(Clone)]
 pub struct Reply(MessageContext);
 
+fn command_list(catalog: &crate::commands::CommandCatalog<'_>) -> Result<String, ReplyError> {
+    let lines = catalog
+        .entries()
+        .iter()
+        .map(|spec| format!("/{} — {}", spec.name, spec.description))
+        .collect::<Vec<_>>()
+        .join("\n");
+    if lines.is_empty() || lines.encode_utf16().count() > 4096 {
+        return Err(ReplyError::Send);
+    }
+    Ok(lines)
+}
+
 impl Reply {
     /// Send unquoted text to the same chat and return the SDK's outbound message ID.
     pub async fn text(&self, text: &str) -> Result<String, ReplyError> {
         self.0
             .reply(text)
+            .await
+            .map(|sent| sent.message_id)
+            .map_err(|_| ReplyError::Send)
+    }
+
+    /// The actor address, including the domain, for host authorization.
+    pub fn sender_address(&self) -> String {
+        self.0.info.source.sender.to_non_ad_string()
+    }
+
+    /// List the host's commands in a quoted text reply on a linked device.
+    pub async fn command_menu(
+        &self,
+        catalog: &crate::commands::CommandCatalog<'_>,
+    ) -> Result<String, ReplyError> {
+        let body = command_list(catalog)?;
+        self.quoted_text(&body).await
+    }
+
+    /// Quote the original message in its own chat.
+    pub async fn quoted_text(&self, text: &str) -> Result<String, ReplyError> {
+        self.0
+            .reply_quoting(text)
+            .await
+            .map(|sent| sent.message_id)
+            .map_err(|_| ReplyError::Send)
+    }
+
+    /// React on the source message. An empty emoji removes the reaction.
+    pub async fn react(&self, emoji: &str) -> Result<String, ReplyError> {
+        if emoji.len() > 64 || emoji.chars().any(|c| c.is_control() || c.is_whitespace()) {
+            return Err(ReplyError::Send);
+        }
+        self.0
+            .react(emoji)
             .await
             .map(|sent| sent.message_id)
             .map_err(|_| ReplyError::Send)
@@ -623,6 +701,35 @@ impl LinkedDevice {
         .await
     }
 
+    /// Prepare text and live same-chat reaction callbacks. Reactions are
+    /// untrusted observations, never approvals or command authorization.
+    pub async fn prepare_native<F, Fut, R, Recv, Q, React>(
+        directory: &Path,
+        pairing: F,
+        receive: R,
+        react: Q,
+    ) -> Result<Self, Error>
+    where
+        F: Fn(PairingQr) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = ()> + Send + 'static,
+        R: Fn(TextMessage, Reply) -> Recv + Send + Sync + 'static,
+        Recv: Future<Output = ()> + Send + 'static,
+        Q: Fn(Reaction, Reply) -> React + Send + Sync + 'static,
+        React: Future<Output = ()> + Send + 'static,
+    {
+        let callback: ReactionCallback =
+            Arc::new(move |event, reply| Box::pin(react(event, reply)));
+        Self::prepare_inner(
+            private_database(directory, StateDirectory::Create)?,
+            pairing,
+            Some(receive),
+            Some((callback, true)),
+            TokioWebSocketTransportFactory::new(),
+            None,
+        )
+        .await
+    }
+
     /// Prepare text and live self-chat reaction callbacks. Reactions are
     /// untrusted observations, never approvals or command authorization.
     pub async fn prepare_with_interactions<F, Fut, R, Recv, Q, React>(
@@ -645,7 +752,7 @@ impl LinkedDevice {
             private_database(directory, StateDirectory::Create)?,
             pairing,
             Some(receive),
-            Some(callback),
+            Some((callback, false)),
             TokioWebSocketTransportFactory::new(),
             None,
         )
@@ -677,7 +784,7 @@ impl LinkedDevice {
             private_database(directory, StateDirectory::FreshFixture)?,
             pairing,
             Some(receive),
-            Some(callback),
+            Some((callback, false)),
             TokioWebSocketTransportFactory::new().with_url(format!("ws://{address}/whatsapp")),
             Some((2, 3000, 0)),
         )
@@ -717,7 +824,7 @@ impl LinkedDevice {
         database: PathBuf,
         pairing: F,
         receive: Option<R>,
-        react: Option<ReactionCallback>,
+        react: Option<(ReactionCallback, bool)>,
         transport: T,
         version: Option<(u32, u32, u32)>,
     ) -> Result<Self, Error>
@@ -754,9 +861,12 @@ impl LinkedDevice {
                 }
             });
         }
-        if let Some(react) = react {
+        if let Some((react, include_incoming)) = react {
             let gate = gate.clone();
-            let tracker = Arc::new(ReactionTracker::default());
+            let tracker = Arc::new(ReactionTracker {
+                include_incoming,
+                ..Default::default()
+            });
             builder = builder.on_message(move |context| {
                 let react = react.clone();
                 let tracker = tracker.clone();

@@ -498,6 +498,21 @@ async fn linked_text_exposes_only_live_same_chat_quote_targets() {
         id: "inbound-selection-id".into(),
         ..Default::default()
     };
+    let reply = Reply(MessageContext::from_parts(
+        &wa::Message::text("ping"),
+        &info,
+        device.bot.client(),
+    ));
+    assert_eq!(reply.sender_address(), "12025550101@s.whatsapp.net");
+    assert_eq!(
+        reply.0.build_quote_context().stanza_id.as_deref(),
+        Some(info.id.as_str())
+    );
+    let key = reply.0.message_key();
+    assert_eq!(key.id.as_deref(), Some(info.id.as_str()));
+    assert_eq!(key.remote_jid.unwrap(), info.source.chat.to_string());
+    assert_eq!(key.from_me, Some(false));
+    assert_eq!(reply.react("two words").await, Err(ReplyError::Send));
     let make_quote = |remote: Option<&str>, stanza_id: &str| {
         wa::Message::text_with_context(
             "!pick AB12 2",
@@ -549,6 +564,29 @@ async fn linked_text_exposes_only_live_same_chat_quote_targets() {
         assert_eq!(message.sender_user, "12025550101");
         assert_eq!(message.text, "!pick AB12 2");
     }
+}
+
+#[test]
+fn linked_menu_uses_registered_command_names() {
+    use crate::commands::{CommandCatalog, CommandSpec};
+    let commands = [
+        CommandSpec {
+            name: "help",
+            description: "Guide",
+        },
+        CommandSpec {
+            name: "run",
+            description: "Start",
+        },
+    ];
+    assert_eq!(
+        command_list(&CommandCatalog::new(&commands).unwrap()).unwrap(),
+        "/help — Guide\n/run — Start"
+    );
+    assert_eq!(
+        command_list(&CommandCatalog::new(&[]).unwrap()),
+        Err(ReplyError::Send)
+    );
 }
 
 #[tokio::test]
@@ -611,6 +649,26 @@ async fn linked_reactions_are_live_same_self_chat_and_deduplicated() {
     info.source.is_group = false;
     info.source.is_from_me = false;
     assert!(reaction(&context(&valid, &info), &tracker).is_none());
+    let native = ReactionTracker {
+        include_incoming: true,
+        ..Default::default()
+    };
+    let incoming = make(Some("12025550101@s.whatsapp.net"), false, "👍");
+    assert!(reaction(&context(&incoming, &info), &tracker).is_none());
+    assert!(
+        reaction(
+            &context(
+                &make(Some("12025550199@s.whatsapp.net"), false, "👍"),
+                &info
+            ),
+            &native
+        )
+        .is_none()
+    );
+    assert!(reaction(&context(&valid, &info), &native).is_none());
+    let incoming = context(&incoming, &info);
+    assert_eq!(reaction(&incoming, &native).unwrap().target, "menu-id");
+    assert!(reaction(&incoming, &native).is_none());
     info.source.is_from_me = true;
     let event = reaction(&context(&valid, &info), &tracker).unwrap();
     assert_eq!(event.target, "menu-id");
