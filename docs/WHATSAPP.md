@@ -34,6 +34,32 @@ See [WhatsApp Business Platform](https://developers.facebook.com/documentation/b
 [business-scoped user IDs](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids),
 and [Meta Webhooks](https://developers.facebook.com/docs/graph-api/webhooks/getting-started/).
 
+## Connect native interactions
+
+After installing the signed webhook, call `WhatsApp::connect(&catalog).await`
+once for the configured phone. For a nonempty `CommandCatalog`, use a token
+with phone management access (`whatsapp_business_management`). The connector
+reads [conversational components](https://developers.facebook.com/docs/whatsapp/cloud-api/phone-numbers/conversational-components),
+merges slash suggestions by name and checks the result after a change. Keep
+one writer per phone. The combined list can contain up to 30 commands.
+An empty catalog skips management requests and leaves existing commands in place.
+A suggested slash command arrives as ordinary text. Check it with
+`CommandCatalog::admit_text` under the current policy before execution.
+
+For every delivery, call `connected.events(signature, body, &prompts, &policy)`.
+Supply up to 64 distinct live `WhatsAppPrompt` handles for buttons, lists and
+approvals. Consume all returned events in order. Conflicting rows with the same
+message ID are discarded. Store IDs across deliveries. Ordinary messages include
+the quoted ID when present. Treat that ID and ordinary reactions as untrusted
+correlation data. The host must authorize the actor, match the exact chat and
+claim an unexpired prompt once before taking action. Reaction events on supplied
+prompts are reserved for the prompt handler. Use `WhatsApp::react(&message, "👍")`
+to [react to a particular message](https://www.postman.com/meta/whatsapp-business-platform/request/st3lkd6/send-reply-with-reaction-message)
+or pass an empty string to remove the reaction.
+
+The original `WhatsApp::events` reads messages alone. The following dedicated
+methods also remain available for hosts with separate control handlers.
+
 ## Native quick-reply buttons
 
 Pass a current `Interaction::Command` grant for the original actor and chat to `WhatsApp::reply_with_quick_buttons` to send one to three clickable buttons in a quoted reply, within Meta’s customer-service window. Pass a nonempty body (up to 1,024 UTF-16 units) and distinct single-line labels (up to 20 units). Use unique ASCII action IDs of 1–64 letters, digits, hyphens, or underscores. This is an in-chat choice, not a slash menu or an approved message template.

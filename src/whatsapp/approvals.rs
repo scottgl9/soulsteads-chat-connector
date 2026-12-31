@@ -97,7 +97,15 @@ impl WhatsApp {
         menu: &WhatsAppApprovalMenu,
         policy: &AccessPolicy<'_>,
     ) -> Result<Vec<WhatsAppApprovalSelection>, Error> {
-        let payload = self.verified_payload(header, body)?;
+        self.approval_items(&self.verified_payload(header, body)?, menu, policy)
+    }
+
+    pub(super) fn approval_items(
+        &self,
+        payload: &serde_json::Value,
+        menu: &WhatsAppApprovalMenu,
+        policy: &AccessPolicy<'_>,
+    ) -> Result<Vec<WhatsAppApprovalSelection>, Error> {
         if menu.account != self.account || menu.phone != self.phone {
             return Err(Error::WrongDestination);
         }
@@ -107,7 +115,7 @@ impl WhatsApp {
         let mut seen = HashSet::new();
         let mut accepted = vec![];
         let mut previous = None;
-        for item in self.scoped_items(&payload) {
+        for item in self.scoped_items(payload) {
             if item["type"] != "reaction"
                 || sender(item) != Some(menu.original.sender_id())
                 || item["reaction"]["message_id"].as_str() != Some(menu.prompt_event_id.as_str())

@@ -1,6 +1,8 @@
 //! Official WhatsApp Business Cloud API, using Meta's signed Webhooks.
 mod approvals;
+mod native;
 pub use approvals::{WhatsAppApprovalDecision, WhatsAppApprovalMenu, WhatsAppApprovalSelection};
+pub use native::{ConnectedWhatsApp, WhatsAppEvent, WhatsAppPrompt};
 mod media;
 mod quick_replies;
 pub(crate) use media::WhatsAppAttachment;
@@ -101,9 +103,13 @@ impl WhatsApp {
     /// Persist event IDs yourself to deduplicate across deliveries/restarts.
     pub fn events(&self, header: &str, body: &[u8]) -> Result<Vec<Message>, Error> {
         let payload = self.verified_payload(header, body)?;
+        Ok(self.messages(&payload))
+    }
+
+    fn messages(&self, payload: &Value) -> Vec<Message> {
         let mut seen = HashSet::new();
         let mut events = Vec::new();
-        for item in self.scoped_items(&payload) {
+        for item in self.scoped_items(payload) {
             let (Some(contact), Some(message), Some((text, attachment))) = (
                 sender(item),
                 item["id"].as_str().filter(|s| message_id(s)),
@@ -130,7 +136,7 @@ impl WhatsApp {
                 }),
             });
         }
-        Ok(events)
+        events
     }
 
     fn verified_payload(&self, header: &str, body: &[u8]) -> Result<Value, Error> {
