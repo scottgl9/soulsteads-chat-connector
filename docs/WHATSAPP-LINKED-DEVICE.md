@@ -8,6 +8,25 @@ text and a reply handle for the source message. The handle supports text,
 editing a sent message in that conversation, and image/document uploads.
 The host decides which senders to admit and what messages to send.
 
+## Connect with native replies and reactions
+
+Use `LinkedDevice::prepare_native(directory, pairing, receive, react)` to
+receive text and live reactions together. Use `Reply::quoted_text` to reply to
+one message, `Reply::react` to react to it, and an empty emoji to remove your
+reaction. The original `prepare_with_interactions` only delivers self-chat
+reactions. The native path also accepts incoming direct-chat reactions and
+group reactions with a verified local target participant. An empty reaction
+means removal. Reject it as an approval.
+
+Match the full `Reply::sender_address()`, canonical chat and target ID to a
+live, authorized prompt before claiming it once. The short-lived duplicate
+cache cannot replace persistent host replay checks. For personal accounts,
+`Reply::command_menu` sends a quoted text list. Parse slash text with
+`CommandCatalog::parse` and check access before dispatch. Business Cloud
+command suggestions and interactive buttons require the separate Cloud API.
+
+## Prepare private storage
+
 The host application must explicitly select an exclusively assigned
 private authentication directory (owned mode 0700 on a supported Unix host,
 with no symbolic links in its path). Every physical ancestor must belong to
