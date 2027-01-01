@@ -55,13 +55,14 @@ soulsteads-chat-connector = { version = "0.3.0", default-features = false, featu
 
 | App | Cargo feature | Setup guide |
 | --- | --- | --- |
-| Microsoft Teams | `teams` | [Teams host adapter](https://github.com/soulsteads/soulsteads-chat-connector/blob/main/docs/TEAMS.md) |
 | Telegram | `telegram` | [Telegram](https://github.com/soulsteads/soulsteads-chat-connector/blob/v0.3.0/docs/TELEGRAM.md) |
 | Slack | `slack` | [Slack](https://github.com/soulsteads/soulsteads-chat-connector/blob/v0.3.0/docs/SLACK.md) |
 | Discord | `discord` | [Discord](https://github.com/soulsteads/soulsteads-chat-connector/blob/v0.3.0/docs/DISCORD.md) |
 | Mattermost | `mattermost` | [Mattermost](https://github.com/soulsteads/soulsteads-chat-connector/blob/v0.3.0/docs/MATTERMOST.md) |
 | Matrix | `matrix` | [Matrix](https://github.com/soulsteads/soulsteads-chat-connector/blob/v0.3.0/docs/MATRIX.md) |
 | WhatsApp Business | `whatsapp` | [WhatsApp](https://github.com/soulsteads/soulsteads-chat-connector/blob/v0.3.0/docs/WHATSAPP.md) |
+
+Microsoft Teams is currently main/source only; the `teams` feature is not available in crates.io 0.3.0. See the [Teams host guide](https://github.com/soulsteads/soulsteads-chat-connector/blob/main/docs/TEAMS.md) for source-only integration.
 
 The [Telegram example](https://github.com/soulsteads/soulsteads-chat-connector/blob/v0.3.0/examples/telegram.rs) shows how to poll for messages and reply to a private `ping` from a single allowed user.
 
