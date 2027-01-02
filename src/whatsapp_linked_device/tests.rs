@@ -752,7 +752,6 @@ async fn native_group_reactions_require_own_target_participant_and_chat() {
                 participant: participant.map(str::to_owned),
                 from_me: Some(from_me),
                 id: target.map(str::to_owned),
-                ..Default::default()
             }
             .into(),
             text: Some("✅".into()),
