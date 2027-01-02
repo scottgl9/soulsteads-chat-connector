@@ -714,7 +714,10 @@ async fn native_group_reactions_require_own_target_participant_and_chat() {
     // Use the existing offline SDK fixture pattern, not a paired device.
     let mut profile = Device::new();
     profile.pn = Some("12025550101:2@s.whatsapp.net".parse().unwrap());
-    store.save_device_data_for_device(1, &profile).await.unwrap();
+    store
+        .save_device_data_for_device(1, &profile)
+        .await
+        .unwrap();
     drop(store);
     fs::set_permissions(&database, fs::Permissions::from_mode(0o600)).unwrap();
     let device = LinkedDevice::prepare(&directory, |_| async {
@@ -739,7 +742,9 @@ async fn native_group_reactions_require_own_target_participant_and_chat() {
         id: "group-reaction-id".into(),
         ..Default::default()
     };
-    let make = |remote: Option<&str>, participant: Option<&str>, target: Option<&str>,
+    let make = |remote: Option<&str>,
+                participant: Option<&str>,
+                target: Option<&str>,
                 from_me: bool| wa::Message {
         reaction_message: wa::message::ReactionMessage {
             key: wa::MessageKey {
