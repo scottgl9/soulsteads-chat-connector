@@ -25,6 +25,8 @@ dependency and run a complete reply flow without a provider account.
 
 ## Provider setup
 
+[Google Chat](GOOGLE-CHAT.md) · [WeChat Official Accounts](WECHAT.md) ·
+[Personal WeChat](WECHAT-PERSONAL.md) ·
 [Telegram](TELEGRAM.md) · [Slack](SLACK.md) · [Discord](DISCORD.md) ·
 [Mattermost](MATTERMOST.md) · [Matrix](MATRIX.md) · [Teams](TEAMS.md) ·
 [WhatsApp Business](WHATSAPP.md) · [Web chat](WEB.md)

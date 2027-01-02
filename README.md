@@ -66,6 +66,9 @@ Run the same command to upgrade a verified `v0.2.0` installation to `v0.3.0`.
 | Microsoft Teams (main/source only; not in crates.io 0.3.0) | Authenticated Agents SDK activities | Original conversation and activity | [Teams host guide](docs/TEAMS.md) |
 | Telegram | Bot API polling | Original message and forum topic | [Telegram](docs/TELEGRAM.md) |
 | Slack | Signed Events API webhook or Socket Mode | Original thread, or a new thread on the original message | [Slack](docs/SLACK.md) |
+| Google Chat | Verified app interactions and Workspace events | Quoted message, same thread or private command reply | [Google Chat](docs/GOOGLE-CHAT.md) |
+| Personal WeChat | Owner QR pairing and iLink polling | Direct ClawBot reply with source context | [Pair a personal account](docs/WECHAT-PERSONAL.md) |
+| WeChat | Verified Official Account callbacks | Direct customer-service message to the source OpenID | [WeChat](docs/WECHAT.md) |
 | Discord | Bot Gateway | Original message in its channel or thread | [Discord](docs/DISCORD.md) |
 | Mattermost | Bot WebSocket | Original channel and thread | [Mattermost](docs/MATTERMOST.md) |
 | Matrix | REST sync or the SDK gateway with optional encryption | Original event and thread | [Matrix](docs/MATRIX.md) · [Gateway](docs/MATRIX-NATIVE.md) |
@@ -88,6 +91,7 @@ cargo add soulsteads-chat-connector@0.3.0 --no-default-features --features teleg
 | For this integration | Enable |
 | --- | --- |
 | Bot polling, webhooks, Gateway and chat replies | `telegram`, `slack`, `discord`, `mattermost`, `matrix` or `whatsapp` |
+| Google Chat, WeChat Official Accounts and personal WeChat in this source checkout | `google-chat`, `wechat` and `wechat-personal`, independently selectable |
 | Slack Socket Mode | `slack-socket-mode` |
 | Matrix SDK gateway, with optional end-to-end encryption | `matrix-native-gateway` and optionally `matrix-native-encryption` |
 | WhatsApp through an existing linked device on Unix | `whatsapp-linked-device` |

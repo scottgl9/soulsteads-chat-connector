@@ -25,6 +25,10 @@ Cargo downloads [the SDK from crates.io](https://crates.io/crates/soulsteads-cha
 Keep chat credentials outside `Cargo.toml` and source control.
 The [release guide](RELEASES.md) also explains how to use a local source archive.
 
+For [Google Chat](GOOGLE-CHAT.md), [WeChat Official Accounts](WECHAT.md)
+and [personal WeChat](WECHAT-PERSONAL.md),
+use the source checkout and follow the host verification steps in the provider guide.
+
 ## 2. Try a complete reply flow
 
 Paste this into `src/main.rs` and run `cargo run`. It creates an app-owned

@@ -108,6 +108,13 @@ impl ChatReference {
             return Err(SelectionError::InvalidReference);
         }
         let destination = match provider {
+            Provider::GoogleChat | Provider::WeChat | Provider::WeChatPersonal => {
+                if valid_chat_id(provider, input) {
+                    exact(input)
+                } else {
+                    Err(SelectionError::InvalidReference)
+                }
+            }
             Provider::Telegram => telegram(input),
             Provider::Slack => slack(input),
             Provider::Discord => discord(input),
@@ -569,6 +576,13 @@ fn whatsapp(input: &str) -> Result<Destination, SelectionError> {
 /// device. Useful when validating a host's saved room allowlist.
 pub fn valid_chat_id(provider: Provider, value: &str) -> bool {
     match provider {
+        Provider::GoogleChat => value
+            .strip_prefix("spaces/")
+            .is_some_and(crate::chat_resource_id),
+        Provider::WeChat => crate::chat_resource_id(value),
+        Provider::WeChatPersonal => value
+            .strip_suffix("@im.wechat")
+            .is_some_and(crate::chat_resource_id),
         Provider::Telegram => telegram_chat_id(value),
         Provider::Slack => slack_channel_id(value),
         Provider::Discord => numeric_id(value),

@@ -9,6 +9,11 @@ Your app manages credentials, decides who may send commands, and tracks
 which messages it has already handled. The default build contains the shared
 types and command parser. Enable a feature for each network you use.
 
+This source checkout also provides `google-chat` for HTTP Chat apps,
+`wechat` for WeChat Official Accounts and `wechat-personal` for QR-paired
+ClawBot conversations. Use a path dependency for these
+features until a release includes them.
+
 ## Parse your first command
 
 Add this dependency to your `Cargo.toml`.

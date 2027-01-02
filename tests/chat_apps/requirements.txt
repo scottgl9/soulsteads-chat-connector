@@ -1,0 +1,6 @@
+google-api-python-client==2.204.1
+wechatpy==1.8.18
+cryptography==51.0.1
+cairosvg==2.8.2
+pillow==12.2.0
+zxing-cpp==2.3.0

@@ -12,6 +12,18 @@ pub mod chat_choice;
 #[cfg(feature = "chat-selection")]
 pub mod chat_selection;
 pub mod commands;
+#[cfg(feature = "google-chat")]
+pub mod google_chat;
+#[cfg(any(
+    feature = "google-chat",
+    feature = "wechat",
+    feature = "wechat-personal"
+))]
+pub mod native_prompt;
+#[cfg(feature = "wechat")]
+pub mod wechat;
+#[cfg(feature = "wechat-personal")]
+pub mod wechat_personal;
 pub use attachment::{Attachment, AttachmentInfo, MAX_ATTACHMENT_BYTES};
 #[cfg(feature = "formatting")]
 pub use attachment::{AttachmentChat, AttachmentFuture};
@@ -38,6 +50,9 @@ pub mod discord;
     feature = "telegram",
     feature = "mattermost",
     feature = "matrix",
+    feature = "google-chat",
+    feature = "wechat",
+    feature = "wechat-personal",
     feature = "whatsapp"
 ))]
 mod http;
@@ -66,6 +81,9 @@ pub mod telegram;
         feature = "telegram",
         feature = "matrix",
         feature = "mattermost",
+        feature = "google-chat",
+        feature = "wechat",
+        feature = "wechat-personal",
         feature = "whatsapp"
     )
 ))]
@@ -91,6 +109,9 @@ pub enum Provider {
     WhatsApp,
     Web,
     Teams,
+    GoogleChat,
+    WeChat,
+    WeChatPersonal,
 }
 
 /// Context where an incoming message actually appeared. Separate from the
@@ -121,6 +142,9 @@ pub struct Message {
         feature = "telegram",
         feature = "mattermost",
         feature = "matrix",
+        feature = "google-chat",
+        feature = "wechat",
+        feature = "wechat-personal",
         feature = "whatsapp",
         feature = "teams",
         feature = "web"
@@ -134,6 +158,9 @@ pub struct Message {
     feature = "telegram",
     feature = "mattermost",
     feature = "matrix",
+    feature = "google-chat",
+    feature = "wechat",
+    feature = "wechat-personal",
     feature = "whatsapp",
     feature = "teams",
     feature = "web"
@@ -145,6 +172,16 @@ enum Destination {
         session: std::sync::Arc<()>,
         conversation: String,
     },
+    #[cfg(feature = "google-chat")]
+    GoogleChat {
+        session: std::sync::Arc<()>,
+        version: Option<String>,
+        private: bool,
+    },
+    #[cfg(feature = "wechat")]
+    WeChat { session: std::sync::Arc<()> },
+    #[cfg(feature = "wechat-personal")]
+    WeChatPersonal(wechat_personal::Route),
     #[cfg(feature = "web")]
     Web {
         session: std::sync::Arc<()>,
@@ -216,11 +253,20 @@ impl Message {
             feature = "discord",
             feature = "matrix",
             feature = "mattermost",
+            feature = "google-chat",
+            feature = "wechat",
+            feature = "wechat-personal",
             feature = "whatsapp"
         ))]
         match self.destination.as_ref() {
             #[cfg(feature = "teams")]
             Destination::Teams { .. } => None,
+            #[cfg(feature = "google-chat")]
+            Destination::GoogleChat { .. } => None,
+            #[cfg(feature = "wechat")]
+            Destination::WeChat { .. } => None,
+            #[cfg(feature = "wechat-personal")]
+            Destination::WeChatPersonal(_) => None,
             #[cfg(feature = "web")]
             Destination::Web { attachment, .. } => attachment.as_ref().map(Attachment::info),
             #[cfg(feature = "telegram")]
@@ -256,6 +302,9 @@ impl Message {
             feature = "discord",
             feature = "matrix",
             feature = "mattermost",
+            feature = "google-chat",
+            feature = "wechat",
+            feature = "wechat-personal",
             feature = "whatsapp"
         )))]
         None
@@ -319,7 +368,9 @@ impl Message {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Receipt {
-    /// Provider-issued identifier for the sent message.
+    /// Provider-issued identifier for the sent message. Empty for a WeChat
+    /// customer-service acknowledgement. Personal WeChat returns the client
+    /// correlation ID because iLink acknowledges sends without a server ID.
     pub message_id: String,
 }
 
@@ -478,6 +529,9 @@ pub trait Reply {
     feature = "telegram",
     feature = "mattermost",
     feature = "matrix",
+    feature = "google-chat",
+    feature = "wechat",
+    feature = "wechat-personal",
     feature = "whatsapp",
     feature = "teams",
     feature = "web"
@@ -514,4 +568,16 @@ fn bounded_chat_label(value: Option<&str>) -> Option<String> {
     }).take(96).collect();
     let trimmed = cleaned.trim();
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+#[cfg(any(
+    feature = "google-chat",
+    feature = "wechat",
+    feature = "wechat-personal",
+    feature = "chat-selection"
+))]
+fn chat_resource_id(s: &str) -> bool {
+    (1..=256).contains(&s.len())
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
 }

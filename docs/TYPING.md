@@ -31,4 +31,7 @@ doesn't start a timer, retry, or broaden the destination.
 | [Matrix](https://spec.matrix.org/latest/client-server-api/#put_matrixclientv3roomsroomidtypinguserid) | The original unencrypted room for non-threaded messages. The Matrix endpoint is room-wide, so a threaded message returns `Unsupported`. |
 | [Slack](https://docs.slack.dev/legacy/legacy-rtm-api/) | `Unsupported` on this Events API/Web API connector. It does not use legacy RTM. |
 | [WhatsApp Business](https://developers.facebook.com/documentation/business-messaging/whatsapp/typing-indicators) | `Unsupported` for generic typing: Meta's API also marks the message read. If you intend to send a read receipt, explicitly call `WhatsApp::typing_and_mark_read`. |
+| [Personal WeChat](WECHAT-PERSONAL.md) | A typing ticket for the original owner and context. Use `cancel_typing` to stop. |
+| [WeChat Official Accounts](WECHAT.md) | Customer-service typing and cancellation for eligible followers. |
+| [Google Chat](GOOGLE-CHAT.md) | `Unsupported` for ephemeral typing. Eligible apps can use streaming progress separately. |
 | [Web chat](WEB.md) | Temporary status in the original browser conversation. |

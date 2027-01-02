@@ -56,6 +56,9 @@ impl PostedReply {
     feature = "slack",
     feature = "discord",
     feature = "mattermost",
+    feature = "google-chat",
+    feature = "wechat",
+    feature = "wechat-personal",
     feature = "matrix",
     feature = "web",
 ))]
@@ -87,6 +90,14 @@ fn same_installation(a: &Message, b: &Message) -> bool {
                 origin: b, bot: y, ..
             },
         ) => a == b && x == y,
+        #[cfg(feature = "google-chat")]
+        (GoogleChat { session: a, .. }, GoogleChat { session: b, .. }) => {
+            std::sync::Arc::ptr_eq(a, b)
+        }
+        #[cfg(feature = "wechat")]
+        (WeChat { session: a }, WeChat { session: b }) => std::sync::Arc::ptr_eq(a, b),
+        #[cfg(feature = "wechat-personal")]
+        (WeChatPersonal(a), WeChatPersonal(b)) => std::sync::Arc::ptr_eq(&a.session, &b.session),
         #[cfg(feature = "matrix")]
         (Matrix { connector: a, .. }, Matrix { connector: b, .. }) => std::sync::Arc::ptr_eq(a, b),
         #[cfg(feature = "web")]
@@ -101,6 +112,9 @@ fn same_installation(a: &Message, b: &Message) -> bool {
     feature = "slack",
     feature = "discord",
     feature = "mattermost",
+    feature = "google-chat",
+    feature = "wechat",
+    feature = "wechat-personal",
     feature = "matrix",
     feature = "web",
 )))]
@@ -587,13 +601,17 @@ fn plan_parts(provider: crate::Provider, source: &str) -> Result<Vec<&str>, Erro
         Provider::Teams | Provider::Matrix => (4000, 32768),
         Provider::Telegram => (4096, 32768),
         Provider::WhatsApp => (usize::MAX, 4096),
+        Provider::GoogleChat => (4000, 4000),
+        Provider::WeChat => (2048, 2048),
+        Provider::WeChatPersonal => (4000, 4000),
         Provider::Web => return Err(Error::Unsupported),
     };
     if source.trim().is_empty() || source.encode_utf16().count() > MAX_BUFFERED_REPLY {
         return Err(Error::TextLimit);
     }
     let fits = |text: &FormattedText| {
-        text.plain().encode_utf16().count() <= plain_limit
+        (provider != Provider::WeChat || text.plain().len() <= 2048)
+            && text.plain().encode_utf16().count() <= plain_limit
             && text.body().encode_utf16().count() <= wire_limit
     };
     let full = format::render(provider, source);
