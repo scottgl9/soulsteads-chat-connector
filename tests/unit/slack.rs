@@ -1108,3 +1108,6 @@ async fn quote_uses_the_exact_inbound_excerpt_without_changing_thread_root() {
         assert!(calls.try_recv().is_err());
     }
 }
+
+#[path = "../native/slack.rs"]
+mod native;

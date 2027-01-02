@@ -1,0 +1,11 @@
+{
+  "name": "native-chat-tests",
+  "private": true,
+  "dependencies": {
+    "@desplega.ai/slack-mock": "0.8.0",
+    "@microsoft/m365agentsplayground": "0.2.32",
+    "@oven/bun-linux-x64": "1.5.0",
+    "telegram-bot-test-server": "0.19.0",
+    "wamock": "0.7.1"
+  }
+}

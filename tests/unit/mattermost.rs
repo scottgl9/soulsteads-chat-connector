@@ -712,3 +712,6 @@ async fn automatic_turn_keeps_mattermost_main_and_thread_posts_in_the_source_con
         assert!(calls.try_recv().is_err());
     }
 }
+
+#[path = "../native/mattermost.rs"]
+mod native;

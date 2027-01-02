@@ -1,0 +1,44 @@
+name: Native chat checks
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-chat-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qualification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [simulators, servers]
+    env:
+      CHAT_FIXTURE_SYSTEMD: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_BUILD_JOBS: "2"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: matrix.suite == 'simulators'
+        with:
+          node-version: 24
+      - name: Install simulator dependencies
+        if: matrix.suite == 'simulators'
+        run: npm ci --prefix tests/native --ignore-scripts --no-audit --no-fund
+      - name: Report unavailable Teams adapter
+        if: matrix.suite == 'simulators' && hashFiles('src/teams.rs') == ''
+        run: echo "Teams skipped. This checkout lacks the adapter." >> "$GITHUB_STEP_SUMMARY"
+      - run: python3 -B tests/native/run.py ${{ matrix.suite }}
+      - name: Drive Teams cards in Microsoft 365 Agents Playground
+        if: matrix.suite == 'simulators' && hashFiles('src/teams.rs') != ''
+        run: |
+          python3.12 -m venv "$RUNNER_TEMP/playground"
+          "$RUNNER_TEMP/playground/bin/pip" install --only-binary=:all: --require-hashes -r tests/native/requirements.txt
+          "$RUNNER_TEMP/playground/bin/python" -B tests/native/teams.py

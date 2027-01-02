@@ -44,3 +44,77 @@ Keep the account-free suite as the PR gate. Reserve hosted Slack, Discord,
 Telegram, and WhatsApp smoke runs for explicitly designated test chats and
 test bots. Contexts should be disposable, synthetic input only, and tokens
 must stay out of screenshots, recordings, and logs.
+
+## Run the native chat checks
+
+Use a disposable Linux x86-64 machine with stable Rust, Python 3.11 or newer
+and Docker for the server checks. Run the commands from the repository root.
+The tests create synthetic accounts. No provider credentials are needed.
+
+With Node.js 24 installed, run the four simulator tests.
+
+```sh
+npm ci --prefix tests/native --ignore-scripts --no-audit --no-fund
+python3 -B tests/native/run.py simulators
+```
+
+Expect four passing tests. The suite uses Slack Mock, telegram-bot-test-server,
+wamock and a local Discord REST and Gateway simulator. Slack Mock delivers a
+signed dropdown selection built from the stored Block Kit message. The
+Discord simulator checks the original message reference, reaction intents,
+command registration and interaction acknowledgments. These tests exercise
+wire behavior. They do not check hosted client rendering.
+
+In checkouts with the Teams adapter, install Chrome or Chromium and use a
+Python 3.12 x86-64 virtual environment for the browser driver. Run these commands after
+installing the simulator dependencies above.
+
+```sh
+python3 -m pip install --only-binary=:all: --require-hashes -r tests/native/requirements.txt
+python3 -B tests/native/teams.py
+```
+
+Expect group and channel mentions, a personal chat reply, a choice and a denial in Microsoft 365 Agents
+Playground. The loopback transport uses synthetic activities. Installed app
+menus and Bot Framework authentication require a test tenant.
+
+With Docker and OpenSSL installed, run the three real-server tests.
+
+```sh
+python3 -B tests/native/run.py servers
+```
+
+Expect one Synapse test and two Mattermost tests. They check main and thread
+replies, selections and reaction approvals. Mattermost also calls a local
+HTTPS endpoint for buttons, dropdowns and slash commands. The runner starts
+the pinned servers on an isolated network and removes the containers and
+temporary account data on exit. These checks use the server APIs.
+
+## Isolation and CI
+
+Run the suites manually from **Native chat checks** on a trusted revision. Install and build
+dependencies before running the fixtures.
+
+Local simulator and browser runs need util-linux, iproute2 and permission to
+create user and network namespaces. The manual Ubuntu workflow instead sets
+`CHAT_FIXTURE_SYSTEMD=1` so systemd creates a temporary service with a private
+network and temporary directory. The runner needs sudo to create the service.
+The fixture itself runs as the runner user with no capabilities, a read-only
+system and a four-minute lifetime. Both modes start with a new home and
+only the loopback interface. Chromium runs with its sandbox enabled. The
+Playground driver restricts HTTP and WebSocket requests to the local app.
+Use a compatible runner if namespace creation or sandbox startup fails.
+
+The server suite runs the compiled test executable inside the pinned Synapse
+image on the same internal Docker network as the services. It publishes no
+host ports. Only the callback container receives the temporary TLS key.
+
+
+Before dispatch, review the pinned manifests on the exact revision. The npm
+lockfile records registry tarball integrity, including Bun and the Microsoft
+playground. Install scripts stay disabled. The browser driver and its Python
+dependencies use wheel hashes in `tests/native/requirements.txt`. The server
+runner uses immutable digests for matrixdotorg/synapse, Mattermost Team
+Edition and the official PostgreSQL image in `providers.py`. The Chromium
+installation comes from the runner. Record the runner and browser versions
+when reporting results. Use a disposable runner without provider credentials.

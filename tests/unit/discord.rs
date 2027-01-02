@@ -846,3 +846,6 @@ async fn discord_approval_reactions_require_verified_gateway_and_exact_pending_p
     assert!(gateway.next_event().await.is_err());
     peer.await.unwrap();
 }
+
+#[path = "../native/discord.rs"]
+mod native;

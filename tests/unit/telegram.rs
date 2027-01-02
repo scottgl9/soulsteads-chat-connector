@@ -897,3 +897,6 @@ async fn edits_only_the_posted_telegram_reply_without_reposting() {
         );
     }
 }
+
+#[path = "../native/telegram.rs"]
+mod native;
