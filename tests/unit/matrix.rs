@@ -908,3 +908,6 @@ fn permalink_escapes_event_segments_and_rejects_invalid_ids() {
         assert!(event_permalink(room, event).is_err());
     }
 }
+
+#[path = "../native/matrix.rs"]
+mod native;

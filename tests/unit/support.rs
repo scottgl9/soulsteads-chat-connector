@@ -94,3 +94,6 @@ async fn http_throttle_rounds_provider_delays_up_to_whole_seconds() {
     }
     assert_eq!(calls.iter().count(), 6);
 }
+
+#[path = "../native/support.rs"]
+pub(crate) mod live;
