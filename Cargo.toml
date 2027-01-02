@@ -5,7 +5,7 @@ edition = "2024"
 license = "Apache-2.0"
 authors = ["Scott Glover"]
 repository = "https://github.com/soulsteads/soulsteads-chat-connector"
-description = "Chat SDK for Teams, Telegram, Slack, Discord, Matrix, Mattermost and WhatsApp with scoped replies, menus and room discovery"
+description = "Chat SDK for Teams, Google Chat, WeChat, Telegram, Slack, Discord, Matrix, Mattermost and WhatsApp with scoped replies and menus"
 keywords = ["chat", "bot", "messaging", "webhook", "sdk"]
 categories = ["api-bindings", "asynchronous"]
 readme = "CRATE-README.md"
@@ -22,6 +22,7 @@ include = [
     "/examples/telegram.rs",
     "/examples/telegram_deferred.rs",
     "/examples/whatsapp.rs",
+    "/examples/wechat_personal.rs",
     "/CRATE-README.md",
     "/LICENSE",
     "/NOTICE",
@@ -41,6 +42,9 @@ formatting = ["dep:pulldown-cmark", "dep:unicode-segmentation", "dep:url"]
 bot-http = ["dep:reqwest", "reqwest/multipart", "dep:serde_json", "dep:tokio", "dep:url"]
 chat-selection = ["bot-http", "dep:percent-encoding", "dep:serde"]
 mattermost = ["bot-http", "formatting", "dep:serde", "websocket", "dep:subtle", "dep:reqwest", "dep:serde_json", "dep:futures-util"]
+google-chat = ["formatting", "dep:reqwest", "dep:serde_json", "dep:uuid"]
+wechat-personal = ["formatting", "dep:reqwest", "dep:serde_json", "dep:uuid", "dep:base64", "dep:qrcode"]
+wechat = ["formatting", "dep:reqwest", "dep:serde_json", "dep:uuid"]
 matrix = ["formatting", "matrix-typing", "dep:reqwest", "dep:serde_json", "dep:uuid"]
 matrix-typing = ["dep:tokio"]
 # Dedicated native session restoration remains plaintext-only.
@@ -58,6 +62,7 @@ slack-socket-mode = ["bot-http", "slack", "websocket", "dep:futures-util"]
 websocket = ["dep:tokio", "dep:tokio-tungstenite", "dep:rustls", "dep:webpki-roots"]
 
 [dependencies]
+base64 = { version = "0.22", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 pulldown-cmark = { version = "0.13", default-features = false, optional = true }
 unicode-segmentation = { version = "1", optional = true }
@@ -101,6 +106,10 @@ sha2 = "0.10"
 serde_json = "1"
 axum = { version = "0.8", features = ["multipart"] }
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+
+[[example]]
+name = "wechat_personal"
+required-features = ["wechat-personal"]
 
 [[example]]
 name = "telegram"

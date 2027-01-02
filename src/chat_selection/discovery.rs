@@ -130,7 +130,12 @@ async fn discover(
         Provider::Matrix | Provider::Mattermost => {
             trusted_server(connection.server).map_err(|_| DiscoveryError::MissingConnection)?
         }
-        Provider::Teams | Provider::Telegram | Provider::Web => {
+        Provider::GoogleChat
+        | Provider::WeChat
+        | Provider::WeChatPersonal
+        | Provider::Teams
+        | Provider::Telegram
+        | Provider::Web => {
             return Err(DiscoveryError::ManualSelectionRequired);
         }
         Provider::WhatsApp => return Err(DiscoveryError::LinkedDeviceRequired),

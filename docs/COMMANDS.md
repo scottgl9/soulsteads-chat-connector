@@ -7,6 +7,11 @@ command to the right handler. Define operations once in a `CommandCatalog`; use
 the same catalog for a web picker, native command registration, or an explicitly
 enabled text fallback. The catalog itself does not publish or run commands.
 
+[Google Chat](GOOGLE-CHAT.md) delivers numeric command IDs configured in
+Google Cloud. [WeChat](WECHAT.md) delivers Official Account menu clicks
+and supports ordinary slash text through the catalog.
+[Personal WeChat](WECHAT-PERSONAL.md) accepts typed slash commands.
+
 ## Define and validate a catalog
 
 This runnable Rust example registers metadata for one operation, then checks

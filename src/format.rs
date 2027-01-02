@@ -92,7 +92,10 @@ pub(crate) fn render_quoted(
     if to.provider() == Provider::Web {
         formatted.quote_source = true;
     }
-    if !matches!(to.provider(), Provider::Slack | Provider::Mattermost) {
+    if !matches!(
+        to.provider(),
+        Provider::Slack | Provider::Mattermost | Provider::WeChat | Provider::WeChatPersonal
+    ) {
         return Ok(formatted);
     }
     // Use the connector-supplied source, not model-provided quote or IDs.

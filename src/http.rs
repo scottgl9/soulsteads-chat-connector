@@ -9,6 +9,9 @@ use std::time::Duration;
     feature = "telegram",
     feature = "mattermost",
     feature = "matrix",
+    feature = "google-chat",
+    feature = "wechat",
+    feature = "wechat-personal",
     feature = "whatsapp"
 ))]
 pub(crate) fn client(timeout: Duration) -> Result<Client, Error> {
@@ -35,6 +38,9 @@ pub(crate) fn request_client(timeout: Duration, https_only: bool) -> Result<Clie
     feature = "telegram",
     feature = "mattermost",
     feature = "matrix",
+    feature = "google-chat",
+    feature = "wechat",
+    feature = "wechat-personal",
     feature = "whatsapp"
 ))]
 pub(crate) async fn body_json(request: RequestBuilder) -> Result<Value, Error> {
